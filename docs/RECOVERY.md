@@ -16,7 +16,7 @@ A fresh boot may be required before another temporary-root attempt. The driver w
 
 On a root-action failure, inspect `root.log` for `ROOT_HOME_ROLLBACK=PASS` or `ROOT_HOME_ROLLBACK=FAIL`. On ADB loss/timeouts the actual device state can be uncertain; inspect it after reconnecting. The script never reboots a device to hide an incomplete rollback.
 
-These backups restore package/component settings, not an erased or reflashed operating system. Factory reset/reflashing is not part of this toolkit.
+These backups restore package/component settings, not an erased or reflashed operating system. Factory reset/reflashing is not part of these scripts.
 
 ## Bootfix
 

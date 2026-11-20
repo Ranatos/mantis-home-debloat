@@ -1,14 +1,14 @@
 # Optional Mantis Bootfix
 
-Original source: [srbh-Testing/mantis-bootfix](https://github.com/srbh-Testing/mantis-bootfix), pinned at `c6c0e097d5981cee322876b6d254a906345a2823` in the `upstream` Git submodule. Clone this toolkit with `--recurse-submodules`, or run `git submodule update --init`.
+Original source: [srbh-Testing/mantis-bootfix](https://github.com/srbh-Testing/mantis-bootfix), pinned at `c6c0e097d5981cee322876b6d254a906345a2823` in the `upstream` Git submodule. Clone these scripts with `--recurse-submodules`, or run `git submodule update --init`.
 
-Upstream currently declares **no license**. The submodule references its original repository; it is not relicensed under this toolkit's MIT license. Obtain permission/an appropriate upstream license before redistributing copied source or a compiled APK. No upstream APK is copied into this repository.
+Upstream currently declares **no license**. The submodule references its original repository; it is not relicensed under this repository's MIT license. Obtain permission/an appropriate upstream license before redistributing copied source or a compiled APK. No upstream APK is copied into this repository.
 
 ## What it does
 
 Replacing Amazon HOME can leave the boot animation waiting for `bootanim.real_home_ready`. Bootfix observes the resolved HOME launcher's window through an accessibility service and writes that secure setting. A boot receiver schedules a five-second fallback alarm. It does not change your launcher, debloat packages or provide root.
 
-The pinned upstream code falls back to Projectivy's package name when no HOME can be resolved. This is upstream behavior, not a launcher requirement imposed by this toolkit; select your normal default launcher for reliable window detection. The alarm is an additional fallback. Exact boot duration is device dependent.
+The pinned upstream code falls back to Projectivy's package name when no HOME can be resolved. This is upstream behavior, not a launcher requirement imposed by these scripts; select your normal default launcher for reliable window detection. The alarm is an additional fallback. Exact boot duration is device dependent.
 
 `WRITE_SECURE_SETTINGS` permits the readiness signal. Boot broadcasts start its boot handling; the accessibility service receives window-state events, with window-content retrieval disabled. Existing accessibility services are preserved when enabling Bootfix.
 
@@ -31,7 +31,7 @@ Output: ignored `private-build/bootfix/bootfix.apk`. The source is unchanged fro
 Provide a trusted APK built locally or obtained directly from upstream. Preview first:
 
 ```sh
-python3 scripts/bootfix.py --serial USB_SERIAL \
+python3 scripts/bootfix.py --serial ADB_SERIAL \
   --aapt /path/to/android-sdk/build-tools/35.0.0/aapt \
   --apk /path/to/bootfix.apk
 # Add --apply --output "$PWD/private-backups" to install and configure.
@@ -42,7 +42,7 @@ This grants the secure-settings permission, merges BootService into the enabled 
 Restore the recorded secure settings and revoke the granted permission if it was not previously granted:
 
 ```sh
-python3 scripts/bootfix.py --serial USB_SERIAL \
+python3 scripts/bootfix.py --serial ADB_SERIAL \
   --restore /absolute/path/to/bootfix-RUN/backup.json
 # Add --apply to restore. The APK remains installed.
 ```
