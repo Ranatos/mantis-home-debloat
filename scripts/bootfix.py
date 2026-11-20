@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Explicit Bootfix install/configure or restore; independent of HOME and debloat."""
+import argparse
+import hashlib
+from pathlib import Path
+import re
+import subprocess
+import sys
+import mantis
+
+PACKAGE = 'com.mantis.bootfix'
+SERVICE = PACKAGE + '/.BootService'
+PERMISSION = 'android.permission.WRITE_SECURE_SETTINGS'
+KEYS = ('enabled_accessibility_services', 'accessibility_enabled', 'bootanim.real_home_ready')
+
+
+def services(value):
+    return [entry for entry in value.split(':') if entry and entry != 'null']
+
+
+def merge_services(value):
+    entries = services(value)
+    if not any(mantis.component(entry) == mantis.component(SERVICE) for entry in entries):entries.append(SERVICE)
+    return ':'.join(entries)
+
+
+def restore_settings(device, values):
+    for key in KEYS:
+        if values[key] == 'null':device.shell('settings', '--user', '0', 'delete', 'secure', key)
+        else:device.shell('settings', '--user', '0', 'put', 'secure', key, values[key])
+        if device.shell('settings', '--user', '0', 'get', 'secure', key) != values[key]:
+            raise mantis.Failure('Restore readback failed: ' + key)
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--adb', default='adb');p.add_argument('--serial', required=True)
+    p.add_argument('--apply', action='store_true');p.add_argument('--output')
+    action = p.add_mutually_exclusive_group(required=True)
+    action.add_argument('--apk', type=Path);action.add_argument('--restore', type=Path)
+    p.add_argument('--aapt', default='aapt', help='SDK build-tools aapt; checks APK identity before install')
+    args = p.parse_args(argv)
+    try:
+        if args.apply and args.apk and not args.output:raise mantis.Failure('--output is required')
+        device = mantis.Device(args.adb, args.serial);identity = device.identity()
+        if args.restore:
+            path, backup = mantis.read_backup(args.restore, 'bootfix', identity, args.serial)
+            if not args.apply:print('PLAN: restore recorded secure settings; APK remains installed.');return 0
+            restore_settings(device, backup['settings'])
+            if not backup['permission_granted']:device.shell('pm', 'revoke', PACKAGE, PERMISSION)
+            print('BOOTFIX_RESTORE=PASS');return 0
+        apk = args.apk.expanduser().resolve()
+        result = subprocess.check_output([args.aapt, 'dump', 'badging', str(apk)], text=True)
+        if not re.search(r"^package: name='com\.mantis\.bootfix' ", result, re.M):
+            raise mantis.Failure('APK package must be com.mantis.bootfix')
+        values = {key:device.shell('settings', '--user', '0', 'get', 'secure', key) for key in KEYS}
+        merged = merge_services(values['enabled_accessibility_services'])
+        print('PLAN: install supplied Bootfix APK; grant WRITE_SECURE_SETTINGS; enable BootService while preserving existing services.')
+        if not args.apply:return 0
+        run, backup = mantis.new_backup(args.output, 'bootfix', identity, args.serial)
+        permission = device.shell('dumpsys', 'package', PACKAGE)
+        backup.update(settings=values, permission_granted=bool(re.search(re.escape(PERMISSION)+r': granted=true', permission)),
+                      apk_sha256=hashlib.sha256(apk.read_bytes()).hexdigest())
+        mantis.write_json(run/'backup.json', backup)
+        try:
+            # Android refuses updates signed by a different key; never uninstall automatically.
+            device.run('install', '--no-streaming', '-r', str(apk), timeout=120)
+            device.shell('pm', 'grant', PACKAGE, PERMISSION)
+            device.shell('settings', '--user', '0', 'put', 'secure', 'enabled_accessibility_services', merged)
+            device.shell('settings', '--user', '0', 'put', 'secure', 'accessibility_enabled', '1')
+            opened = device.shell('am', 'start', '-W', '-n', PACKAGE+'/.SignalActivity')
+            if 'Error:' in opened or 'Exception' in opened:
+                raise mantis.Failure('Bootfix signal activity could not be opened')
+            if device.shell('settings', '--user', '0', 'get', 'secure', 'accessibility_enabled') != '1':
+                raise mantis.Failure('Accessibility enable readback failed')
+            actual = device.shell('settings', '--user', '0', 'get', 'secure', 'enabled_accessibility_services')
+            if actual != merged:raise mantis.Failure('Accessibility configuration readback failed')
+            backup['status'] = 'complete'
+        except (mantis.Failure, subprocess.SubprocessError):
+            backup['status'] = 'failed'
+            try:
+                restore_settings(device, values)
+                if not backup['permission_granted']:device.shell('pm', 'revoke', PACKAGE, PERMISSION)
+                backup['status'] = 'settings-rolled-back'
+            finally:mantis.write_json(run/'backup.json', backup)
+            raise
+        mantis.write_json(run/'backup.json', backup)
+        print('BOOTFIX=PASS backup='+str(run/'backup.json'))
+        return 0
+    except (mantis.Failure, OSError, ValueError, subprocess.SubprocessError) as error:
+        print('FAILED: '+str(error), file=sys.stderr);return 1
+
+
+if __name__ == '__main__':sys.exit(main())

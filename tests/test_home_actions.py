@@ -1,0 +1,111 @@
+"""Exercise the device action transaction with fake Android commands, never a real device."""
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import mantis
+
+FAKE = '''import json,os,sys
+from pathlib import Path
+statefile=Path(os.environ['MOCK_STATE']);s=json.loads(statefile.read_text())
+name=Path(sys.argv[0]).name;args=sys.argv[1:]
+def save():statefile.write_text(json.dumps(s))
+if name=='id':print('0')
+elif name=='getenforce':print('Enforcing')
+elif name=='getprop':print(s['properties'].get(args[0],''))
+elif name=='uname':print('4.4.120+' if args==['-r'] else 'armv7l')
+elif name=='pm':
+ if args[:2]==['list','packages']:print('package:com.amazon.tv.launcher\\npackage:com.amazon.tv.settings.v2\\npackage:com.android.bluetooth')
+ else:
+  s['mutations'].append([name]+args)
+  target=args[-1]
+  if target=='com.amazon.firehomestarter':s['hidden']=args[0]=='hide'
+  elif target=='com.amazon.tv.launcher/.ui.HomeActivity_vNext':s['component']={'default-state':0,'enable':1,'disable':2}[args[0]]
+  else:raise SystemExit('unexpected package mutation')
+  save();print('new state')
+elif name=='cmd':
+ if args[:2]==['package','resolve-activity']:print(s['home'])
+ elif args[:2]==['package','set-home-activity']:
+  s['mutations'].append([name]+args)
+  if args[-1]==s.get('reject_target') and not s.get('rejected'):
+   s['rejected']=True;save();raise SystemExit(1)
+  s['home']=args[-1];save();print('Success')
+ else:raise SystemExit('unexpected command')
+elif name=='dumpsys':
+ if args[-1]=='com.amazon.firehomestarter':print('    User 0: installed=true hidden='+str(s['hidden']).lower()+' enabled=0')
+ elif args[-1]=='com.amazon.tv.launcher':
+  print('    User 0: installed=true hidden=false enabled=0')
+  if s['component']==2:print('      disabledComponents:\\n        com.amazon.tv.launcher.ui.HomeActivity_vNext')
+  elif s['component']==1:print('      enabledComponents:\\n        com.amazon.tv.launcher.ui.HomeActivity_vNext')
+ else:raise SystemExit('unexpected dump')
+else:raise SystemExit('unexpected tool')
+'''
+
+
+class HomeActionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name);self.bin = self.path / 'bin';self.bin.mkdir()
+        for name in ('id','getenforce','getprop','uname','pm','cmd','dumpsys'):
+            p=self.bin/name;p.write_text('#!'+sys.executable+'\n'+FAKE);p.chmod(0o700)
+        self.state = self.path/'state.json'
+        self.initial = {'properties':dict(mantis.EXPECTED),'component':0,'hidden':False,
+                        'home':'com.amazon.tv.launcher/com.amazon.tv.launcher.ui.HomeActivity_vNext','mutations':[]}
+        self.state.write_text(json.dumps(self.initial))
+        self.env = dict(os.environ, PATH=str(self.bin)+os.pathsep+os.environ['PATH'], MOCK_STATE=str(self.state))
+
+    def run_action(self, **overrides):
+        values={'TARGET_HOME':'example.launcher/example.launcher.Home','OLD_HOME':self.initial['home'],
+                'BEFORE_STOCK':0,'BEFORE_HIDDEN':0,'DESIRED_STOCK':2,'DESIRED_HIDDEN':1}
+        values.update(overrides)
+        (self.path/'home.conf').write_text(''.join(k+'='+shlex.quote(str(v))+'\n' for k,v in values.items()))
+        return subprocess.run(['sh',str(mantis.ROOT/'scripts/device-home-actions.sh')],cwd=self.path,env=self.env,capture_output=True,text=True)
+
+    def test_home_changes_only_home_component_starter_and_preference(self):
+        result=self.run_action();self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertIn('ROOT_HOME=PASS',result.stdout)
+        state=json.loads(self.state.read_text())
+        self.assertEqual(state['component'],2);self.assertTrue(state['hidden'])
+        self.assertEqual(len(state['mutations']),3)
+        self.assertTrue(all(row[0] in ('pm','cmd') for row in state['mutations']))
+        self.assertFalse(any('install' in row or 'uninstall' in row for row in state['mutations']))
+
+    def test_failed_home_preference_restores_original_component_and_starter(self):
+        state=dict(self.initial,reject_target='example.launcher/example.launcher.Home')
+        self.state.write_text(json.dumps(state))
+        result=self.run_action();self.assertNotEqual(result.returncode,0)
+        self.assertIn('ROOT_HOME_ROLLBACK=PASS',result.stdout)
+        state=json.loads(self.state.read_text())
+        self.assertEqual(state['component'],0);self.assertFalse(state['hidden'])
+        self.assertEqual(state['home'],self.initial['home'])
+
+    def test_restore_home_returns_to_recorded_state(self):
+        self.assertEqual(self.run_action().returncode,0)
+        result=self.run_action(TARGET_HOME=self.initial['home'],OLD_HOME='example.launcher/example.launcher.Home',
+                               BEFORE_STOCK=2,BEFORE_HIDDEN=1,DESIRED_STOCK=0,DESIRED_HIDDEN=0)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        state=json.loads(self.state.read_text())
+        self.assertEqual(state['component'],0);self.assertFalse(state['hidden'])
+
+    def test_native_choice_never_writes_preference(self):
+        result=self.run_action(TARGET_HOME='-')
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        state=json.loads(self.state.read_text())
+        self.assertEqual(state['home'],self.initial['home'])
+        self.assertEqual(len(state['mutations']),2)
+        self.assertTrue(all(row[0]=='pm' for row in state['mutations']))
+
+    def test_wrong_firmware_never_changes_packages(self):
+        state=json.loads(self.state.read_text());state['properties']['ro.build.id']='OTHER'
+        self.state.write_text(json.dumps(state))
+        result=self.run_action();self.assertNotEqual(result.returncode,0)
+        self.assertEqual(json.loads(self.state.read_text())['mutations'],[])
+
+
+if __name__=='__main__':unittest.main()

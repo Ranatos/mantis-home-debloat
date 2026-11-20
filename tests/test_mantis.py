@@ -1,0 +1,155 @@
+import contextlib
+import copy
+import importlib.util
+import io
+import json
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+
+spec = importlib.util.spec_from_file_location('mantis', Path(__file__).resolve().parents[1] / 'scripts/mantis.py')
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+IDENTITY = dict(m.EXPECTED, **{'ro.serialno': 'TEST-HARDWARE'})
+TARGET = 'example.launcher/example.launcher.Home'
+
+
+def dump(state, component_state=0):
+    text = '    User 0: installed=true hidden=%s enabled=%d\n' % (str(state['hidden']).lower(), state['enabled'])
+    if component_state:
+        text += '      %sComponents:\n        %s\n' % ('disabled' if component_state == 2 else 'enabled', m.ACTIVITY)
+    return text
+
+
+class FakeDevice:
+    def __init__(self):
+        self.states = {'example.bloat.one': {'installed': True, 'hidden': False, 'enabled': 0},
+                       'example.bloat.two': {'installed': True, 'hidden': False, 'enabled': 1},
+                       m.STOCK: {'installed': True, 'hidden': False, 'enabled': 0},
+                       m.STARTER: {'installed': True, 'hidden': True, 'enabled': 0}}
+        self.calls = []
+        self.current_home = 'old.launcher/old.launcher.Home'
+        self.fail_package = None
+
+    def package(self, name):
+        state = copy.deepcopy(self.states.get(name, {'installed': True, 'hidden': False, 'enabled': 0}))
+        return state, dump(state, 2 if name == m.STOCK else 0)
+
+    def launchers(self):return [TARGET]
+    def home(self):return self.current_home
+    def validate_launcher(self, target):return m.component(target)
+
+    def shell(self, *args, **kwargs):
+        self.calls.append(args)
+        if args[:2] == ('dumpsys', 'package'):
+            return self.package(args[2])[1] if args[2] in self.states else 'Unable to find package'
+        if args[:2] == ('pm', 'disable-user'):
+            if args[-1] == self.fail_package:raise m.Failure('simulated rejection')
+            self.states[args[-1]]['enabled'] = 3
+            return 'disabled-user'
+        if args[0] == 'pm' and args[1] in ('enable', 'default-state'):
+            self.states[args[-1]]['enabled'] = 0 if args[1] == 'default-state' else 1
+            return 'restored'
+        if args[:3] == ('am', 'start', '-W'):return 'Starting: Intent'
+        if args[:2] == ('dumpsys', 'window'):return 'mCurrentFocus=Window{42 u0 example.launcher/.Home}'
+        if args[:3] == ('cmd', 'package', 'set-home-activity'):
+            self.current_home = args[-1];return 'Success'
+        raise AssertionError(args)
+
+
+class MantisTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name)
+        self.list = self.path / 'packages.txt'
+        self.list.write_text('example.bloat.one\nexample.bloat.two\n')
+        self.device = FakeDevice()
+        self.args = SimpleNamespace(packages=str(self.list), apply=False, output=str(self.path / 'backups'),
+                                    serial='TEST', launcher=TARGET, root_binary=None)
+
+    def quiet(self, f, *args):
+        with contextlib.redirect_stdout(io.StringIO()):return f(*args)
+
+    def test_component_normalization_and_injection_rejection(self):
+        self.assertEqual(m.component('example.launcher/.Home'), TARGET)
+        for bad in ('example.launcher/.Home;id', 'example/.Home', 'a.b/c d', 'a.b/$(id)'):
+            with self.assertRaises(m.Failure):m.component(bad)
+
+    def test_component_parser_uses_user_zero_and_correct_bucket(self):
+        state = {'hidden': False, 'enabled': 0}
+        self.assertEqual(m.activity_state(dump(state, 2)), 2)
+        other = dump(state) + '    User 1: enabled=0\n      disabledComponents:\n        ' + m.ACTIVITY + '\n'
+        self.assertEqual(m.activity_state(other), 0)
+        self.assertEqual(m.activity_state(dump(state, 1)), 1)
+
+    def test_default_debloat_cannot_include_home(self):
+        names = m.packages(m.ROOT / 'manifests/remove-user0.txt')
+        self.assertNotIn(m.STOCK, names);self.assertNotIn(m.STARTER, names)
+        self.list.write_text(m.STOCK + '\n')
+        with self.assertRaises(m.Failure):m.packages(self.list)
+
+    def test_debloat_preview_only_reads_and_creates_no_backup(self):
+        self.quiet(m.debloat, self.device, self.args, IDENTITY)
+        self.assertTrue(all(c[:2] == ('dumpsys', 'package') for c in self.device.calls))
+        self.assertFalse(Path(self.args.output).exists())
+
+    def test_already_disabled_package_is_not_reenabled_on_restore(self):
+        self.device.states['example.bloat.two']['enabled'] = 3
+        self.args.apply = True
+        self.quiet(m.debloat, self.device, self.args, IDENTITY)
+        path = next(Path(self.args.output).glob('*/backup.json'))
+        data = json.loads(path.read_text())
+        self.assertEqual([e['package'] for e in data['entries']], ['example.bloat.one'])
+        self.assertEqual(m.restore_packages(self.device, data['entries']), [])
+        self.assertEqual(self.device.states['example.bloat.two']['enabled'], 3)
+
+    def test_failed_debloat_rolls_back_only_recorded_packages_and_never_home(self):
+        self.args.apply = True;before = copy.deepcopy(self.device.states)
+        self.device.fail_package = 'example.bloat.two'
+        with self.assertRaises(m.Failure):self.quiet(m.debloat, self.device, self.args, IDENTITY)
+        self.assertEqual(self.device.states, before)
+        data = json.loads(next(Path(self.args.output).glob('*/backup.json')).read_text())
+        self.assertEqual(data['status'], 'rolled-back')
+        self.assertTrue(all(m.STOCK not in c and m.STARTER not in c for c in self.device.calls))
+
+    def test_home_preview_never_opens_app_or_changes_settings(self):
+        self.quiet(m.home, self.device, self.args, IDENTITY)
+        self.assertEqual(self.device.calls, [])
+        self.assertFalse(Path(self.args.output).exists())
+
+    def test_switching_existing_custom_home_needs_no_root_or_debloat(self):
+        self.args.apply = True
+        self.quiet(m.home, self.device, self.args, IDENTITY)
+        self.assertEqual(self.device.current_home, TARGET)
+        self.assertTrue(all(c[0] != 'pm' for c in self.device.calls))
+        backup = json.loads(next(Path(self.args.output).glob('*/backup.json')).read_text())
+        self.assertEqual(backup['operation'], 'home')
+
+    def test_native_choice_does_not_set_preference_or_open_app(self):
+        self.args.launcher = None;self.args.apply = True
+        self.quiet(m.home, self.device, self.args, IDENTITY)
+        self.assertEqual(self.device.calls, [])
+        self.assertEqual(self.device.current_home, 'old.launcher/old.launcher.Home')
+
+    def test_no_alternative_home_rejected_before_changes(self):
+        self.device.launchers = lambda: []
+        self.args.apply = True
+        with self.assertRaises(m.Failure):self.quiet(m.home, self.device, self.args, IDENTITY)
+        self.assertEqual(self.device.calls, [])
+
+    def test_backup_bound_to_hardware_identity_and_transport(self):
+        path = self.path / 'backup.json'
+        m.write_json(path, {'schema': 1, 'operation': 'home', 'identity': IDENTITY, 'serial': 'TEST'})
+        m.read_backup(path, 'home', IDENTITY, 'TEST')
+        with self.assertRaises(m.Failure):m.read_backup(path, 'debloat', IDENTITY, 'TEST')
+        with self.assertRaises(m.Failure):m.read_backup(path, 'home', IDENTITY, 'OTHER')
+        wrong = dict(IDENTITY, **{'ro.serialno': 'OTHER'})
+        with self.assertRaises(m.Failure):m.read_backup(path, 'home', wrong, 'TEST')
+
+    def test_missing_apply_backup_is_rejected_before_adb(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(m.main(['--adb', '/nonexistent/adb', '--serial', 'TEST', 'debloat', '--apply']), 1)
+
+
+if __name__ == '__main__':unittest.main()

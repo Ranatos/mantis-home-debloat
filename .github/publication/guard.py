@@ -3,7 +3,7 @@
 import argparse,fnmatch,json,pathlib,re,shutil,stat,subprocess,sys,tarfile,tempfile,zipfile
 CONTROL='.github/publication/'
 CONTROL_FILES={CONTROL+'guard.py',CONTROL+'install-hooks.py',CONTROL+'policy.json'}
-PRIVATE_DIRS={'work','outputs','internal','reports','test-reports','evidence','acceptance','plans',
+PRIVATE_DIRS={'private-build','private-backups','work','outputs','internal','reports','test-reports','evidence','acceptance','plans',
               'superpowers','.superpowers','.codex','.agents','.agent-artifacts','privatefixtures'}
 PRIVATE_FILES={'release-info.json','release-evidence.json','host-matrix.json','development-evidence.json',
                'qualification-results.json','format-matrix.json','reference-actions.csv','reference-tools.csv',

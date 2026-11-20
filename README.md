@@ -1,156 +1,113 @@
-# Fire TV Stick 4K (Mantis): temporary root and debloat
+# Mantis: debloat and HOME setup
 
-**Playback report under investigation:** An [exact-build tester](https://xdaforums.com/t/root-guide-mantis-aftmm-ns6711-temporary-root-wolf-launcher-reversible-debloat.4802548/post-90795934)
-reported black video after deployment and recovery after re-enabling packages.
-The same tester later played video after reboot with 28 of those 29 packages
-disabled. The cause is unconfirmed. If you need reliable playback, wait for a
-verified explanation before deploying. If already affected, keep your backup
-and follow the [recovery guide](docs/RECOVERY.md).
+Launcher-neutral tools for **Fire TV Stick 4K, first generation (`mantis` / `AFTMM`)**. Debloating and replacing stock HOME are independent operations. Debloat and HOME do not download or install any APK. An optional, independent Bootfix command installs only the APK you explicitly supply.
 
-This project is for the **Fire TV Stick 4K `mantis/AFTMM` only**—not the 4K
-Max. The scripts require Fire OS build `NS6711`, incremental
-`0011644900484`, and the exact fingerprint and kernel listed in
-[model safety](docs/MODEL-SAFETY.md). They stop on a mismatch. Do not try the
-root patch or package list on another build.
+Based on [Delitants/firetv-mantis-standalone](https://github.com/Delitants/firetv-mantis-standalone). This fork keeps the exact-build checks and temporary-root approach, incorporates the device-state/USB fixes used locally, and replaces the combined Wolf deployment with separate commands.
 
-The workflow uses **temporary, exec-only root**. It does not install `su` or
-provide root after a reboot, and permits one exploit attempt per boot. The
-package changes are reversible, so read the
-[recovery guide](docs/RECOVERY.md) and keep its backup/journal files before
-running anything.
+## Supported target
 
-## What it does
+Only this exact target is supported by the current guards and root profile:
 
-- Installs Wolf Launcher `0.1.9-Wolf` and Aurora Store `4.8.4` after checking
-  their APKs.
-- Reversibly disables 27 listed packages for user 0, plus Prime Video and
-  shopping apps when installed. The root stage hides OTA,
-  Appstore, the visible IMDb app, and stock Home-starter for user 0, then
-  disables only the stock Home activity. System APKs are not deleted.
-- Makes Wolf the Home launcher while keeping stock Settings, Wi-Fi, Bluetooth,
-  remote-control services, the screensaver, and USB/network ADB available.
-- Hides Wolf's empty Widgets section, its own tile, "What Should I Watch", and
-  Prime tiles. When two Downloads tiles can be distinguished by their icons,
-  it keeps the non-blue one; ambiguous duplicates are left untouched and logged.
-- Preserves TiviMate, WireGuard, and Sweet TV when installed; it does not
-  require or install missing ones.
+| Property | Required value |
+| --- | --- |
+| Device/model | `mantis` / `AFTMM` |
+| Fire OS build | `NS6711` |
+| Incremental | `0011644900484` |
+| Fingerprint | `Amazon/mantis/mantis:6.0/NS6711/5908N:user/amz-p,release-keys` |
+| Kernel / architecture | `4.4.120+` / `armv7l` |
 
-The exact [Wolf Launcher 0.1.9-Wolf APK](assets/WolfLauncher_0.1.9-Wolf.apk)
-is included for direct download. Its SHA-256 is
-`d03ed56bb5564aa5b3e668831484917616510b02db4dde6a813d49a352054d05`.
-The deployment script still fetches and independently verifies the same pinned
-artifact from the original archive.
+This is not a 4K Max tool and is not a universal Fire OS 6 exploit. Other builds stop at the identity check. The new launcher-neutral orchestration has host-side/mock tests; it has **not yet been tested end-to-end on a stick**. The underlying temporary-root/state changes were previously used on the exact target above.
 
-See the [package lists](manifests/) and [recovery guide](docs/RECOVERY.md) for
-exact scope and rollback.
+## Requirements
 
-## 1. Build the temporary-root tool
+- Python 3.9+ and Android platform-tools (`adb`).
+- Authorized ADB connection; **USB ADB is required when using temporary root**.
+- Install and configure your preferred launcher yourself before changing HOME. It must advertise Android's native `MAIN` + `HOME` intent. A normal TV app is not a HOME launcher.
+- Keep the generated private backup directory. Restoring protected HOME changes requires temporary root again and may require a new boot before another exploit attempt.
 
-On Ubuntu or Debian (Linux x86_64), run the host setup script:
+All commands default to **preview**. Only `--apply` changes device state. There are no menu-clicking tests and no automatic reboots.
 
-```sh
-git clone https://github.com/Delitants/firetv-mantis-standalone.git
-cd firetv-mantis-standalone
-scripts/setup-linux-host.sh
-```
-
-If you already cloned the repositories, run only the last two lines. The
-script checks installed tools, asks **Y/N** before APT changes and the
-[Android NDK r30](https://developer.android.com/ndk/downloads) download,
-then asks whether to build the pinned GhostLock source. It does not run the
-exploit or change the stick. The result is `../GhostLock/build/ghostlock_root`.
-Read the
-[exploit notes](exploit/README.md) and patched `README-MANTIS.md` before using
-it. The upstream source is not redistributed here.
-
-## 2. Run the guarded deployment
-
-You need authorized **USB and network ADB connections to the same stick**, plus
-`adb`, `curl`, `aapt`, `apksigner`, and Python 3 on the host. From the
-`firetv-mantis-standalone` directory, replace the placeholders below:
-
-First, connect the stick to the host by USB and list ADB devices:
+## 1. Inspect the device
 
 ```sh
 adb devices -l
+python3 scripts/mantis.py --serial USB_SERIAL audit
 ```
 
-Find the row that says `device` and contains `usb:`. Copy its first field as
-`USB_SERIAL`. Do not use an `IP:5555` row or a row marked `unauthorized`.
+Use the authorized serial from `adb devices -l`. The audit displays installed HOME activities and the currently resolved HOME. Supply the exact component for your chosen launcher, for example `your.launcher.package/.HomeActivity`; do not copy this placeholder literally.
 
-Next, find the stick's Wi-Fi IP over USB:
+## 2. Debloat independently
+
+Preview the default package list:
 
 ```sh
-adb -s USB_SERIAL shell getprop dhcp.wlan0.ipaddress
+python3 scripts/mantis.py --serial USB_SERIAL debloat
 ```
 
-If that prints nothing, find the IP in Fire TV Settings > Network or your
-router's device list. The network ADB serial is this IP followed by `:5555`.
-Connect it and confirm that both the USB row and the `IP:5555` row say
-`device`:
+Apply it with a private backup:
 
 ```sh
-adb connect DEVICE_IP:5555
-adb devices -l
+python3 scripts/mantis.py --serial USB_SERIAL debloat \
+  --apply --output "$PWD/private-backups"
 ```
 
-Use those two values in the deployment command below. The script stops before
-app installation if USB is missing or a protected core package such as
-`com.amazon.dp.logger` is not enabled; restore that package's baseline before
-trying deployment.
+This disables currently active packages from [`manifests/remove-user0.txt`](manifests/remove-user0.txt) for user 0 using ordinary ADB. It does not uninstall APKs or delete app data. Packages already absent, hidden or disabled are skipped. A failed step attempts to restore the journaled changes and reports any incomplete rollback.
 
-Create your private backup directory first. The script rejects missing,
-relative, and example output paths before contacting the stick:
+Use `--packages /absolute/path/list.txt` for your own list: one package name per line, with optional `#` comments. Core device services, stock Settings, the Amazon launcher package and Home-starter are protected from this command. In particular, it cannot change HOME accidentally.
+
+This command does not use root, hide the Appstore, alter OTA packages or apply the old optional list that removed Prime Video/shopping apps. Protected-package changes rejected by Fire OS cause failure and rollback, rather than silently invoking an exploit. Some selected packages can affect app behavior; review the preview and package list first.
+
+Restore a debloat backup:
 
 ```sh
-mkdir -p "$HOME/firetv-mantis-backups"
+python3 scripts/mantis.py --serial USB_SERIAL restore-debloat \
+  --backup /absolute/path/to/debloat-RUN/backup.json
+# Add --apply after reviewing the restore preview.
 ```
+
+## 3. Change HOME independently
+
+Install and configure whichever launcher you want, then preview:
 
 ```sh
-scripts/deploy-mantis.sh \
-  --serial USB_SERIAL \
-  --network-serial DEVICE_IP:5555 \
-  --root-binary ../GhostLock/build/ghostlock_root \
-  --output "$HOME/firetv-mantis-backups" \
-  --yes
+python3 scripts/mantis.py --serial USB_SERIAL home
 ```
 
-The script checks the exact device, both ADB connections, and the exec-only
-root binary before changing packages. It creates an audit and recovery backup,
-deploys the apps and debloat, reboots, then checks Home, Settings, protected
-apps, Wi-Fi, Bluetooth, and ADB again. It prints the live log path and
-`PHASE=...` as it works; individual ADB calls and downloads are time-limited.
-A Settings check can still take a few minutes, while package changes print
-`APPLY_PROGRESS`. **Keep the private output directory:** restoring protected
-changes requires its root-action journal and another temporary-root session.
-See [recovery](docs/RECOVERY.md) if any check fails. If both ADB connections
-work again, you can rerun the **same deployment command** after a partial run,
-even if its old backup is unavailable. Each run makes a new backup and skips
-packages already disabled. It does not guess which run disabled them or restore
-their original state. A nonzero disable command is accepted only if both
-package inventories confirm the package is disabled and the safety checks pass.
-If the previous run reached `ROOT_ACTIONS` and root failed, reboot the stick
-before rerunning so the next attempt is on a fresh boot.
-
-If you still have an incomplete rollback backup and want to restore the
-changes it records, run its `restore-user0.sh` once both ADB connections work:
+For the first stock-HOME replacement, build the exact temporary-root binary as described in [exploit/README.md](exploit/README.md), then run:
 
 ```sh
-SERIAL=USB_SERIAL NETWORK_SERIAL=DEVICE_IP:5555 \
-  "$HOME/firetv-mantis-backups/deployment-TIMESTAMP/debloat-backup/restore-user0.sh"
+python3 scripts/mantis.py --serial USB_SERIAL home \
+  --root-binary "$PWD/private-build/ghostlock_root" \
+  --apply --output "$PWD/private-backups"
 ```
 
-The post-reboot check proves the Android Home intent opens Wolf. ADB key
-injection does not reproduce this model's physical remote Home button, so
-test that button directly before relying on it.
-Video playback is also a manual check: play the same known video before and
-after deployment. The log says `VIDEO_PLAYBACK=UNVERIFIED` because ADB focus
-and UI checks cannot prove what appears on the TV. If playback stays black,
-keep the full backup and follow [recovery](docs/RECOVERY.md) before rerunning.
+The default operation requires at least one enabled third-party HOME launcher, then changes **only** the Amazon `HomeActivity_vNext` component and `com.amazon.firehomestarter`. Press Home on the remote to use Android's native launcher choice. An existing default is preserved; the chooser appears only when Android has no default and multiple eligible activities. The script does not hardcode a launcher or clear preferences.
 
-## Optional Settings tile
+Optionally add `--launcher your.launcher.package/.HomeActivity` to explicitly select a default over ADB. Only this optional mode opens the app to check it before changing HOME. If stock HOME is already inactive, changing the preference requires no root. The Amazon launcher package stays installed so its Settings activities remain available. No other packages are debloated and no apps are installed.
 
-The deployment script does **not** install the separate Settings tile. Its
-[source and build/sign instructions](settings-tile/README.md) are provided for
-Wolf Launcher users who want a direct tile for the stock Fire TV Settings
-screen. Its label is English. No signed APK or signing key is published here.
+The exploit is temporary and exec-only: no persistent root daemon, `su` installation, system-image patch or SELinux change is performed. Staged files are read back and hashed; the root profile is pinned. The script permits only one of its root attempts per boot and never retries the exploit automatically.
+
+Restore a HOME backup:
+
+```sh
+python3 scripts/mantis.py --serial USB_SERIAL restore-home \
+  --backup /absolute/path/to/home-RUN/backup.json \
+  --root-binary "$PWD/private-build/ghostlock_root"
+# Add --apply after reviewing the preview; reboot first if a root attempt already ran this boot.
+```
+
+Backups are bound to the device hardware serial, firmware and ADB serial. Use the same authorized ADB serial for recovery. If there was no resolved HOME before the change, the backup cannot recreate an Android chooser preference; select another valid installed launcher with `home` instead.
+
+## 4. Bootfix independently (optional)
+
+The original [mantis-bootfix](https://github.com/srbh-Testing/mantis-bootfix) source is pinned as the Git submodule `bootfix/upstream`. Initialize it with `git submodule update --init`. See [bootfix/README.md](bootfix/README.md) for building, signing, installing and restoring the accessibility configuration. Bootfix is a separate command; neither HOME nor debloat installs or enables it automatically.
+
+## Scope and recovery
+
+Debloat and HOME have separate backups and restore commands. Neither operation requires the other. There is no hardcoded third-party launcher or APK download. Review [RECOVERY.md](docs/RECOVERY.md) before applying protected changes. Do not delete your backups or run a second exploit attempt in a boot that already attempted root.
+
+```sh
+python3 -m unittest discover -s tests -v
+```
+
+The MIT license applies to this toolkit. GhostLock and optional applications retain their own licenses. The Bootfix submodule has no upstream license declaration and is not covered by this toolkit's MIT license. No compiled root binary, launcher APK or user device backup is published by this fork.

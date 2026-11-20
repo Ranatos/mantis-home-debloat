@@ -1,0 +1,3 @@
+[submodule "bootfix/upstream"]
+	path = bootfix/upstream
+	url = https://github.com/srbh-Testing/mantis-bootfix.git

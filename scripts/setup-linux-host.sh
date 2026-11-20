@@ -72,6 +72,7 @@ check_host_tools() {
   add_if_missing curl curl
   add_if_missing unzip unzip
   add_if_missing make make
+  add_if_missing patch patch
   add_if_missing python3 python3
   add_if_missing adb adb
   add_if_missing aapt aapt
@@ -191,8 +192,15 @@ c3173a2179e97b75b9668c5f4708d427e0711189025cc769e3bc4f809ea1123c  src/gl_profile
 1ac2127f32117bb5a9b8176b5a1b3aae04070fe5843737a875ac5b25999e0fdb  profiles/mantis-NS6711-5908.conf
 EOF
 ) || fail 'GhostLock source differs from the pinned Mantis patch'
+mkdir -p "$ROOT/private-build"
+chmod 700 "$ROOT/private-build"
+build_dir=$(mktemp -d "$ROOT/private-build/source.XXXXXX")
+git -C "$ghostlock_dir" archive HEAD | tar -xf - -C "$build_dir"
+patch -d "$build_dir" -p1 < "$ROOT/exploit/patches/0002-local-reclaim-marker-fix.patch"
+[ "$(sha256sum "$build_dir/src/gl_root.c" | awk '{print $1}')" = 9b787667d7c8d5007e7bdb09c5c71f554ba61e9b8f4c675254b258e00d1d14cd ] || fail 'Reclaim fix source hash mismatch'
 clang=$ndk_dir/$CLANG_REL
-make -C "$ghostlock_dir" NDK="$ndk_dir" CC="$clang" API=24
-python3 "$ROOT/scripts/check-root-binary.py" "$ghostlock_dir/build/ghostlock_root"
-printf 'ROOT_BINARY=%s\n' "$ghostlock_dir/build/ghostlock_root"
+make -C "$build_dir" NDK="$ndk_dir" CC="$clang" API=24
+python3 "$ROOT/scripts/check-root-binary.py" "$build_dir/build/ghostlock_root"
+cp "$build_dir/build/ghostlock_root" "$ROOT/private-build/ghostlock_root"
+printf 'ROOT_BINARY=%s\n' "$ROOT/private-build/ghostlock_root"
 printf '%s\n' 'ROOT_BUILD=PASS' 'HOST_SETUP=PASS'

@@ -1,6 +1,5 @@
 .DS_Store
 *.apk
-!assets/WolfLauncher_0.1.9-Wolf.apk
 settings-tile/build/
 settings-tile/dist/
 
@@ -21,3 +20,8 @@ settings-tile/dist/
 /AGENTS.md
 /CLAUDE.md
 /GEMINI.md
+
+/private-build/
+/private-backups/
+__pycache__/
+*.pyc

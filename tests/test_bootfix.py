@@ -1,0 +1,71 @@
+import contextlib
+import importlib.util
+import io
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
+import bootfix
+import mantis
+
+
+class FakeDevice:
+    def __init__(self, *args):
+        self.calls=[]
+        self.values={'enabled_accessibility_services':'example.reader/.Service', 'accessibility_enabled':'1',
+                     'bootanim.real_home_ready':'null'}
+        self.fail = False
+    def identity(self):return dict(mantis.EXPECTED, **{'ro.serialno':'TEST'})
+    def run(self, *args, **kwargs):
+        self.calls.append(args)
+        if self.fail:raise mantis.Failure('INSTALL_FAILED_UPDATE_INCOMPATIBLE')
+        return 'Success'
+    def shell(self, *args):
+        self.calls.append(args)
+        if args[:2]==('dumpsys','package'):return ''
+        if args[0]=='settings':
+            command=args[3];key=args[5]
+            if command=='get':return self.values[key]
+            if command=='put':self.values[key]=args[6]
+            if command=='delete':self.values[key]='null'
+        return ''
+
+
+class BootfixTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.path=Path(self.tmp.name);self.apk=self.path/'bootfix.apk';self.apk.write_bytes(b'test fixture')
+        self.device=FakeDevice();self.original=dict(self.device.values)
+    def invoke(self, apply=False):
+        argv=['--serial','TEST','--apk',str(self.apk),'--output',str(self.path/'backups')]
+        if apply:argv+=['--apply']
+        with patch.object(mantis,'Device',return_value=self.device), patch.object(bootfix.subprocess,'check_output',return_value="package: name='com.mantis.bootfix' versionCode='2'"), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return bootfix.main(argv)
+    def test_merge_preserves_others_and_no_duplicate(self):
+        self.assertEqual(bootfix.merge_services('null'),bootfix.SERVICE)
+        value='example.reader/.Service:com.mantis.bootfix/com.mantis.bootfix.BootService'
+        self.assertEqual(bootfix.merge_services(value),value)
+    def test_preview_does_not_write_or_install(self):
+        self.assertEqual(self.invoke(),0)
+        self.assertFalse((self.path/'backups').exists())
+        self.assertFalse(any(c[0]=='install' or c[0]=='pm' or 'put' in c for c in self.device.calls))
+    def test_apply_and_restore_preserve_existing_accessibility(self):
+        self.assertEqual(self.invoke(True),0)
+        self.assertEqual(self.device.values['enabled_accessibility_services'],'example.reader/.Service:'+bootfix.SERVICE)
+        backup=next((self.path/'backups').glob('*/backup.json'))
+        with patch.object(mantis,'Device',return_value=self.device),contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(bootfix.main(['--serial','TEST','--restore',str(backup),'--apply']),0)
+        self.assertEqual(self.device.values,self.original)
+        self.assertFalse(any('uninstall' in c or 'force-stop' in c for c in self.device.calls))
+    def test_rejected_install_restores_settings_and_never_uninstalls(self):
+        self.device.fail=True
+        self.assertEqual(self.invoke(True),1)
+        self.assertEqual(self.device.values,self.original)
+        self.assertFalse(any('uninstall' in c for c in self.device.calls))
+
+
+if __name__=='__main__':unittest.main()
