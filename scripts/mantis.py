@@ -241,8 +241,8 @@ def root_home(device, args, run, config):
         raise Failure('Root profile does not match the exact tested Mantis build')
     rows = subprocess.check_output([args.adb, 'devices', '-l'], text=True).splitlines()
     matches = [row for row in rows if row.split() and row.split()[0] == args.serial]
-    if len(matches) != 1 or 'device' not in matches[0].split() or not any(t.startswith('usb:') for t in matches[0].split()):
-        raise Failure('The temporary-root step requires authorized USB ADB, not network ADB')
+    if len(matches) != 1 or len(matches[0].split()) < 2 or matches[0].split()[1] != 'device':
+        raise Failure('The root step requires exactly one authorized ADB device matching --serial')
     boot_id = device.shell('cat', '/proc/sys/kernel/random/boot_id')
     if not re.fullmatch(r'[a-f0-9-]{36}', boot_id):
         raise Failure('Cannot determine the current boot ID')
@@ -251,6 +251,7 @@ def root_home(device, args, run, config):
         raise Failure('A HOME root attempt already ran this boot. Reboot before another attempt.')
     remote = '/data/local/tmp/mantis-home-' + secrets.token_hex(8)
     device.shell('mkdir', remote)
+    device.shell('chmod', '755', remote)
     cfg = run / 'home.conf'
     cfg.write_text(''.join(key + '=' + shlex.quote(str(value)) + '\n' for key, value in config.items()))
     files = {binary: 'ghostlock_root', profile: 'mantis.conf', ROOT / 'scripts/device-home-actions.sh': 'device-home-actions.sh', cfg: 'home.conf'}
@@ -261,7 +262,13 @@ def root_home(device, args, run, config):
         if hashlib.sha256(local.read_bytes()).digest() != hashlib.sha256(copy.read_bytes()).digest():
             raise Failure('Staged file readback mismatch: ' + name)
         copy.unlink()
-    device.shell('chmod', '700', remote + '/ghostlock_root', remote + '/device-home-actions.sh')
+    device.shell('chmod', '700', remote + '/ghostlock_root')
+    # GhostLock changes UID before sh reads the shell-owned action and config.
+    # Keep them readable across that transition, and writable only by their owner.
+    device.shell('chmod', '755', remote + '/device-home-actions.sh')
+    device.shell('chmod', '644', remote + '/home.conf', remote + '/mantis.conf')
+    permissions = device.shell('ls', '-ldnZ', remote, remote + '/device-home-actions.sh', remote + '/home.conf')
+    (run / 'staging-permissions.log').write_text(permissions + '\n')
     checked = device.shell(remote + '/ghostlock_root', '--profile', remote + '/mantis.conf', '--check-profile')
     if 'target=mantis-NS6711-5908-0011644900484' not in checked or 'verification=live-root-verified-exact-build' not in checked:
         raise Failure('Live root profile check failed')
@@ -273,6 +280,7 @@ def root_home(device, args, run, config):
         pass  # nohup can keep the ADB transport open; inspect the device log, never relaunch.
     deadline = time.monotonic() + 300
     log = ''
+    root_reported = False
     while time.monotonic() < deadline:
         try:
             log = device.shell('cat', remote + '/root.log', timeout=10)
@@ -280,7 +288,10 @@ def root_home(device, args, run, config):
         except (Failure, subprocess.TimeoutExpired):
             time.sleep(2)
             continue
-        if 'ROOT_HOME=FAIL' in log or 'holding reclaim' in log:
+        if '[ROOT] uid=0 exec-only SELinux=Enforcing' in log and not root_reported:
+            print('GHOSTLOCK_ROOT=PASS; waiting for HOME action', flush=True)
+            root_reported = True
+        if 'ROOT_HOME=FAIL' in log or 'holding reclaim' in log or 'preloaded read slot failed' in log:
             break
         if '[exec] ./device-home-actions.sh exited status=0' in log:
             if 'ROOT_HOME=PASS' not in log:
@@ -292,7 +303,9 @@ def root_home(device, args, run, config):
         if '[exec] ./device-home-actions.sh exited status=' in log:
             break
         time.sleep(2)
-    raise Failure('Root action did not report success. Inspect backup/root.log; do not retry in the same boot.')
+    if root_reported:
+        raise Failure('GhostLock obtained root, but the HOME action did not succeed. Inspect backup/root.log; reboot before another attempt.')
+    raise Failure('GhostLock did not report root success. Inspect backup/root.log; reboot before another attempt.')
 
 
 def home(device, args, identity):
@@ -380,7 +393,7 @@ def restore(device, args, identity):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--adb', default='adb')
-    parser.add_argument('--serial', required=True, help='Explicit authorized ADB serial; USB required for root')
+    parser.add_argument('--serial', required=True, help='Explicit authorized ADB identifier: USB serial or IP:port')
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('audit', help='Read-only device/launcher inventory')
     d = commands.add_parser('debloat', help='Preview or disable packages; never changes HOME')

@@ -39,7 +39,7 @@ This is not a 4K Max tool and is not a universal Fire OS 6 exploit. Other builds
 ## Requirements
 
 - Python 3.9+ and Android platform-tools (`adb`).
-- Authorized ADB connection. Wi-Fi works for ordinary commands; the temporary-root HOME action requires USB in this implementation.
+- Authorized ADB connection over USB or Wi-Fi.
 - Install and configure your preferred launcher yourself before changing HOME. It must advertise Android's native `MAIN` + `HOME` intent. A normal TV app is not a HOME launcher.
 - Keep the generated private backup directory. Restoring protected HOME changes requires temporary root again and may require a new boot before another exploit attempt.
 
@@ -50,7 +50,7 @@ This is not a 4K Max tool and is not a universal Fire OS 6 exploit. Other builds
 | Operation | USB ADB | Wi-Fi ADB |
 | --- | --- | --- |
 | Audit, previews, debloat and debloat restore | Yes | Yes |
-| Initial HOME replacement / protected HOME restoration using temporary root | Required | Rejected by the script |
+| Initial HOME replacement / protected HOME restoration using temporary root | Yes | Yes |
 | Set another default after stock HOME is already inactive (`home --launcher ...`) | Yes | Yes |
 | Bootfix install/configuration and settings restoration | Yes | Yes |
 
@@ -62,9 +62,9 @@ adb devices -l
 python3 scripts/mantis.py --serial DEVICE_IP:5555 audit
 ```
 
-Examples use `ADB_SERIAL` for either connection and `USB_SERIAL` only for a root action. Replace the placeholders with an actual entry from `adb devices -l`; USB entries must be authorized (`device`) and contain a `usb:` field.
+Examples use `ADB_SERIAL` for either connection. Replace it with an authorized (`device`) entry from `adb devices -l`.
 
-The original combined deployment required **both USB and Wi-Fi ADB** to the same stick: USB was the primary transport for deployment/root, while network ADB was checked as an additional access path, including after reboot. These separated scripts do not require both at once. The USB restriction is an explicit guard inherited for the temporary-root workflow; it does not mean ordinary ADB commands or GhostLock's code inherently require a cable.
+The original combined deployment required both USB and Wi-Fi ADB. These scripts accept either transport independently. GhostLock root was observed over Wi-Fi on the supported stick; the subsequent HOME action permission fix still needs device validation.
 
 Backups also record the ADB identifier. Restore using the same identifier used to create the backup; a backup made over USB currently cannot be restored using an IP identifier, or vice versa.
 
@@ -117,7 +117,7 @@ python3 scripts/mantis.py --serial ADB_SERIAL home
 For the first stock-HOME replacement, build the exact temporary-root binary as described in [exploit/README.md](exploit/README.md), then run:
 
 ```sh
-python3 scripts/mantis.py --serial USB_SERIAL home \
+python3 scripts/mantis.py --serial ADB_SERIAL home \
   --root-binary "$PWD/private-build/ghostlock_root" \
   --apply --output "$PWD/private-backups"
 ```
@@ -134,7 +134,7 @@ Restore a HOME backup:
 python3 scripts/mantis.py --serial ADB_SERIAL restore-home \
   --backup /absolute/path/to/home-RUN/backup.json \
   --root-binary "$PWD/private-build/ghostlock_root"
-# Applying a protected restore needs USB_SERIAL, matching the original backup.
+# Use the same ADB identifier as the original backup.
 # Add --apply after reviewing the preview; reboot first if root already ran this boot.
 ```
 
