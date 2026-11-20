@@ -1,8 +1,45 @@
-# Mantis: debloat and HOME setup
+# Mantis Toolkit
 
-Launcher-neutral tools for **Fire TV Stick 4K, first generation (`mantis` / `AFTMM`)**. Debloating and replacing stock HOME are independent operations. Debloat and HOME do not download or install any APK. An optional, independent Bootfix command installs only the APK you explicitly supply.
+**Fire TV debloat, default-launcher replacement and optional boot-animation fix.**
 
-Based on [Delitants/firetv-mantis-standalone](https://github.com/Delitants/firetv-mantis-standalone). This fork keeps the exact-build checks and temporary-root approach, incorporates the device-state/USB fixes used locally, and replaces the combined Wolf deployment with separate commands.
+Mantis Toolkit deploys reversible device changes over ADB to the **Amazon Fire TV Stick 4K, first generation (`mantis` / `AFTMM`)**. Use it to disable unwanted Amazon packages, replace Amazon Home with a launcher of your choice, or configure Bootfix to avoid the long boot-animation wait after replacing Home.
+
+It is independent of Modern Leanback and works with other native Android HOME launchers. Install your preferred launcher yourself; the toolkit does not bundle or automatically install Wolf, Modern Leanback or Aurora Store.
+
+| Operation | What it deploys | Root needed? |
+| --- | --- | --- |
+| **Debloat** | Disables packages from a configurable list for user 0; keeps APKs and app data | No |
+| **HOME replacement** | Disables Amazon's Home activity and hides its Home-starter so Android can use another launcher | Temporary root for the initial protected changes |
+| **Bootfix** (optional) | Installs a supplied Bootfix APK, grants its permission and enables its accessibility service | No |
+
+All three operations are independent and have separate backup/restore commands. They default to **preview**; only `--apply` makes changes. There are no menu-clicking tests or automatic reboots.
+
+## Typical setup
+
+1. Install and configure your preferred HOME launcher.
+2. Check the supported firmware below and inspect the device with `audit`.
+3. Build the **fixed GhostLock** tool once, then apply `home` to disable Amazon Home. Press Home on the remote and choose your launcher if Android shows a chooser. An existing default is preserved.
+4. Optionally apply `debloat` after reviewing its package list.
+5. Optionally install/configure `bootfix` to address the boot-animation delay.
+
+### Where the root tool comes from
+
+The build uses **our corrected GhostLock source**, not a downloaded prebuilt binary:
+
+```text
+GhostLock pinned upstream source
+  → exact Mantis exec-only port (patch 0001)
+  → our reclaim-marker correction (patch 0002)
+  → verify resulting source hash
+  → compile private-build/ghostlock_root
+  → deploy and run one temporary HOME action over USB ADB
+```
+
+Patch 0002 changes both reclaim-marker lookups from `find_fake_fops_word(..., ASHMEM_MISC_FOPS)` to `find_fake_fops_word(..., 0)`. See [the root build guide](exploit/README.md) for the pinned revision, patches and build instructions. The setup helper currently builds on **Ubuntu/Debian x86_64**; the Python device commands can run on other hosts with Python and ADB once a compatible binary is available. If you supply your own `--root-binary`, you are selecting that file; use the fixed build described here.
+
+### Based on the original Mantis installer
+
+This is a fork of [Delitants/firetv-mantis-standalone](https://github.com/Delitants/firetv-mantis-standalone). It retains the exact-device profile, Mantis root port, package lists and build foundations. The deployment controller was replaced with separate commands: no mandatory Wolf/Aurora installation, Wolf layout edits or combined debloat/HOME run. Bootfix is additionally referenced from [srbh-Testing/mantis-bootfix](https://github.com/srbh-Testing/mantis-bootfix).
 
 ## Supported target
 
@@ -34,7 +71,7 @@ adb devices -l
 python3 scripts/mantis.py --serial USB_SERIAL audit
 ```
 
-Use the authorized serial from `adb devices -l`. The audit displays installed HOME activities and the currently resolved HOME. Supply the exact component for your chosen launcher, for example `your.launcher.package/.HomeActivity`; do not copy this placeholder literally.
+Use the authorized serial from `adb devices -l`. The audit displays installed HOME activities and the currently resolved HOME. Normally you do not need to supply a launcher component; `--launcher` is an optional way to choose the default over ADB.
 
 ## 2. Debloat independently
 
