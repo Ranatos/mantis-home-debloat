@@ -53,14 +53,16 @@ fail() { printf 'ROOT_HOME_ERROR=%s\n' "$*"; rollback; printf '%s\n' 'ROOT_HOME=
 trap 'fail interrupted' HUP INT TERM
 [ "$(id -u)" = 0 ] || fail not-root
 [ "$(getenforce)" = Enforcing ] || fail selinux
-for expected in \
- 'ro.product.manufacturer|Amazon' 'ro.product.model|AFTMM' 'ro.product.device|mantis' \
- 'ro.build.id|NS6711' 'ro.build.version.incremental|0011644900484' \
- 'ro.build.fingerprint|Amazon/mantis/mantis:6.0/NS6711/5908N:user/amz-p,release-keys'
-do
-  key=${expected%%|*}; value=${expected#*|}
-  [ "$(getprop "$key")" = "$value" ] || fail "identity-$key"
-done
+check_property() {
+  property_actual=$(getprop "$1") || fail "identity-$1 unreadable"
+  [ "$property_actual" = "$2" ] || fail "identity-$1 expected=$2 actual=$property_actual"
+}
+check_property ro.product.manufacturer Amazon
+check_property ro.product.model AFTMM
+check_property ro.product.device mantis
+check_property ro.build.id NS6711
+check_property ro.build.version.incremental 0011644900484
+check_property ro.build.fingerprint 'Amazon/mantis/mantis:6.0/NS6711/5908N:user/amz-p,release-keys'
 [ "$(uname -r)" = '4.4.120+' ] && [ "$(uname -m)" = armv7l ] || fail kernel
 case "$BEFORE_STOCK:$DESIRED_STOCK" in [012]:[012]) ;; *) fail invalid-component-state ;; esac
 case "$BEFORE_HIDDEN:$DESIRED_HIDDEN" in [01]:[01]) ;; *) fail invalid-starter-state ;; esac

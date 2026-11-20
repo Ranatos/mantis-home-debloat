@@ -105,6 +105,7 @@ class HomeActionTests(unittest.TestCase):
         state=json.loads(self.state.read_text());state['properties']['ro.build.id']='OTHER'
         self.state.write_text(json.dumps(state))
         result=self.run_action();self.assertNotEqual(result.returncode,0)
+        self.assertIn('identity-ro.build.id expected=NS6711 actual=OTHER',result.stdout)
         self.assertEqual(json.loads(self.state.read_text())['mutations'],[])
 
 
