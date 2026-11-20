@@ -9,33 +9,18 @@ These scripts apply reversible changes over ADB to the **Amazon Fire TV Stick 4K
 | `debloat` | Disables packages from a configurable list for user 0; retains APKs and app data | No |
 | `home` | Disables Amazon's Home activity and hides its Home-starter | Temporary root for the initial protected changes |
 
-The commands run independently and have separate backup/restore commands. They default to **preview**; only `--apply` changes the device. Install and configure a native Android HOME launcher before replacing Amazon Home. No launcher or Aurora Store APK is bundled or installed automatically.
+The commands run independently and have separate backup/restore commands. They default to **preview**; only `--apply` changes the device. Install and configure a native Android HOME launcher before replacing Amazon Home. Launcher installation is left to the user.
 
 ## Typical setup
 
 1. Install and configure your preferred HOME launcher.
 2. Check the supported firmware below and inspect the device with `audit`.
-3. Build the **fixed GhostLock** tool once, then apply `home` to disable Amazon Home. Press Home on the remote and choose your launcher if Android shows a chooser. An existing default is preserved.
+3. Build GhostLock once, then apply `home` to disable Amazon Home. Press Home on the remote and choose your launcher if Android shows a chooser. An existing default is preserved.
 4. Optionally apply `debloat` after reviewing its package list.
 
-### Where the root tool comes from
+## Changes from the original script
 
-The build uses **the corrected GhostLock source**, not a downloaded prebuilt binary:
-
-```text
-GhostLock pinned upstream source
-  → exact Mantis exec-only port (patch 0001)
-  → reclaim-marker correction (patch 0002)
-  → verify resulting source hash
-  → compile private-build/ghostlock_root
-  → deploy and run one temporary HOME action over USB ADB
-```
-
-Patch 0002 changes both reclaim-marker lookups from `find_fake_fops_word(..., ASHMEM_MISC_FOPS)` to `find_fake_fops_word(..., 0)`. See [the root build guide](exploit/README.md) for the pinned revision, patches and build instructions. The setup helper currently builds on **Ubuntu/Debian x86_64**; the Python device commands can run on other hosts with Python and ADB once a compatible binary is available. If you supply your own `--root-binary`, you are selecting that file; use the fixed build described here.
-
-### Based on the original Mantis installer
-
-This is a fork of [Delitants/firetv-mantis-standalone](https://github.com/Delitants/firetv-mantis-standalone). It retains the exact-device profile, Mantis root port, package lists and build foundations. The deployment controller was replaced with separate commands: no mandatory Wolf/Aurora installation, Wolf layout edits or combined debloat/HOME run.
+Based on [Delitants/firetv-mantis-standalone](https://github.com/Delitants/firetv-mantis-standalone), with separate debloat and HOME commands, native launcher selection and no launcher-specific installation or layout changes. The GhostLock build includes a reclaim-marker lookup fix. See [the build guide](exploit/README.md) for source revisions and patches.
 
 ## Supported target
 
