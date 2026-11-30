@@ -20,6 +20,8 @@ class FakeDevice:
         self.values={'enabled_accessibility_services':'example.reader/.Service', 'accessibility_enabled':'1',
                      'bootanim.real_home_ready':'null'}
         self.fail = False
+        self.normalize = False
+        self.drop_service = False
     def identity(self):return dict(mantis.EXPECTED, **{'ro.serialno':'TEST'})
     def run(self, *args, **kwargs):
         self.calls.append(args)
@@ -31,7 +33,12 @@ class FakeDevice:
         if args[0]=='settings':
             command=args[3];key=args[5]
             if command=='get':return self.values[key]
-            if command=='put':self.values[key]=args[6]
+            if command=='put':
+                self.values[key]=args[6]
+                if key=='enabled_accessibility_services' and self.normalize:
+                    self.values[key]=':'.join(reversed([mantis.component(v) for v in bootfix.services(args[6])]))
+                if key=='enabled_accessibility_services' and self.drop_service and 'com.mantis.bootfix' in args[6]:
+                    self.values[key]='example.reader/.Service'
             if command=='delete':self.values[key]='null'
         return ''
 
@@ -41,6 +48,7 @@ class BootfixTests(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         self.path=Path(self.tmp.name);self.apk=self.path/'bootfix.apk';self.apk.write_bytes(b'test fixture')
         self.device=FakeDevice();self.original=dict(self.device.values)
+        timer=patch.object(bootfix,'READBACK_TIMEOUT',0);timer.start();self.addCleanup(timer.stop)
     def invoke(self, apply=False):
         argv=['--serial','TEST','--apk',str(self.apk),'--output',str(self.path/'backups')]
         if apply:argv+=['--apply']
@@ -78,6 +86,22 @@ class BootfixTests(unittest.TestCase):
             self.assertEqual(bootfix.main(['--serial','TEST','--restore',str(backup),'--apply']),0)
         self.assertEqual(self.device.values,self.original)
         self.assertFalse(any('uninstall' in c or 'force-stop' in c for c in self.device.calls))
+    def test_equivalent_service_names_and_order_are_accepted(self):
+        self.device.normalize=True
+        self.assertEqual(self.invoke(True),0)
+        self.assertEqual(bootfix.service_set(self.device.values['enabled_accessibility_services']),
+                         bootfix.service_set('example.reader/.Service:'+bootfix.SERVICE))
+
+    def test_actual_missing_service_fails_and_saves_diagnostics(self):
+        self.device.drop_service=True
+        self.assertEqual(self.invoke(True),1)
+        import json
+        data=json.loads(next((self.path/'backups').glob('*/backup.json')).read_text())
+        self.assertEqual(data['readback']['actual_services'],'example.reader/.Service')
+        self.assertIn(bootfix.SERVICE,data['readback']['expected_services'])
+        self.assertEqual(data['status'],'settings-rolled-back')
+        self.assertEqual(self.device.values,self.original)
+
     def test_rejected_install_restores_settings_and_never_uninstalls(self):
         self.device.fail=True
         self.assertEqual(self.invoke(True),1)

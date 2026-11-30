@@ -9,12 +9,14 @@ import shutil
 import urllib.request
 import subprocess
 import sys
+import time
 import mantis
 
 PACKAGE = 'com.mantis.bootfix'
 SERVICE = PACKAGE + '/.BootService'
 PERMISSION = 'android.permission.WRITE_SECURE_SETTINGS'
 KEYS = ('enabled_accessibility_services', 'accessibility_enabled', 'bootanim.real_home_ready')
+READBACK_TIMEOUT = 6
 
 
 UPSTREAM_COMMIT = 'c6c0e097d5981cee322876b6d254a906345a2823'
@@ -69,7 +71,7 @@ def prepare_apk(value=None, aapt=None):
 
 
 def services(value):
-    return [entry for entry in value.split(':') if entry and entry != 'null']
+    return [entry.strip() for entry in value.split(':') if entry.strip() and entry.strip() != 'null']
 
 
 def merge_services(value):
@@ -78,12 +80,32 @@ def merge_services(value):
     return ':'.join(entries)
 
 
+def service_set(value):
+    return {mantis.component(entry) for entry in services(value)}
+
+
+def verify_services(device, expected, backup, path):
+    required = service_set(expected)
+    deadline = time.monotonic() + READBACK_TIMEOUT
+    while True:
+        actual = device.shell('settings', '--user', '0', 'get', 'secure', 'enabled_accessibility_services')
+        enabled = device.shell('settings', '--user', '0', 'get', 'secure', 'accessibility_enabled')
+        backup['readback'] = {'expected_services': expected, 'actual_services': actual,
+                              'accessibility_enabled': enabled}
+        mantis.write_json(path, backup)
+        if required.issubset(service_set(actual)) and enabled == '1':return
+        if time.monotonic() >= deadline:
+            raise mantis.Failure('Accessibility configuration readback failed; expected/actual values saved in ' + str(path))
+        time.sleep(0.25)
+
+
 def restore_settings(device, values):
     for key in KEYS:
         if values[key] == 'null':device.shell('settings', '--user', '0', 'delete', 'secure', key)
         else:device.shell('settings', '--user', '0', 'put', 'secure', key, values[key])
-        if device.shell('settings', '--user', '0', 'get', 'secure', key) != values[key]:
-            raise mantis.Failure('Restore readback failed: ' + key)
+        actual = device.shell('settings', '--user', '0', 'get', 'secure', key)
+        matches = service_set(actual) == service_set(values[key]) if key == 'enabled_accessibility_services' else actual == values[key]
+        if not matches:raise mantis.Failure('Restore readback failed: ' + key)
 
 
 def main(argv=None):
@@ -125,10 +147,7 @@ def main(argv=None):
             opened = device.shell('am', 'start', '-W', '-n', PACKAGE+'/.SignalActivity')
             if 'Error:' in opened or 'Exception' in opened:
                 raise mantis.Failure('Bootfix signal activity could not be opened')
-            if device.shell('settings', '--user', '0', 'get', 'secure', 'accessibility_enabled') != '1':
-                raise mantis.Failure('Accessibility enable readback failed')
-            actual = device.shell('settings', '--user', '0', 'get', 'secure', 'enabled_accessibility_services')
-            if actual != merged:raise mantis.Failure('Accessibility configuration readback failed')
+            verify_services(device, merged, backup, run/'backup.json')
             backup['status'] = 'complete'
         except (mantis.Failure, subprocess.SubprocessError):
             backup['status'] = 'failed'
