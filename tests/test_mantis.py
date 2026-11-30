@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('mantis', Path(__file__).resolve().parents[1] / 'scripts/mantis.py')
 m = importlib.util.module_from_spec(spec)
@@ -66,7 +67,11 @@ class MantisTests(unittest.TestCase):
         self.list.write_text('example.bloat.one\nexample.bloat.two\n')
         self.device = FakeDevice()
         self.args = SimpleNamespace(packages=str(self.list), apply=False, output=str(self.path / 'backups'),
-                                    serial='TEST', launcher=TARGET, root_binary=None)
+                                    serial='TEST', launcher=TARGET, root_binary='/mock/fixed-root', network_serial='192.0.2.1:5555')
+        def root_action(device, args, run, config):
+            if config['TARGET_HOME'] != '-':device.current_home = config['TARGET_HOME']
+        self.root = patch.object(m, 'root_home', side_effect=root_action).start()
+        self.addCleanup(patch.stopall)
 
     def quiet(self, f, *args):
         with contextlib.redirect_stdout(io.StringIO()):return f(*args)
@@ -118,10 +123,11 @@ class MantisTests(unittest.TestCase):
         self.assertEqual(self.device.calls, [])
         self.assertFalse(Path(self.args.output).exists())
 
-    def test_switching_existing_custom_home_needs_no_root_or_debloat(self):
+    def test_repeated_home_deployment_executes_root_without_debloat(self):
         self.args.apply = True
         self.quiet(m.home, self.device, self.args, IDENTITY)
         self.assertEqual(self.device.current_home, TARGET)
+        self.root.assert_called_once()
         self.assertTrue(all(c[0] != 'pm' for c in self.device.calls))
         backup = json.loads(next(Path(self.args.output).glob('*/backup.json')).read_text())
         self.assertEqual(backup['operation'], 'home')
@@ -138,19 +144,15 @@ class MantisTests(unittest.TestCase):
         with self.assertRaises(m.Failure):self.quiet(m.home, self.device, self.args, IDENTITY)
         self.assertEqual(self.device.calls, [])
 
-    def test_root_test_keeps_all_existing_home_states(self):
-        from unittest.mock import patch
-        self.args.apply = True
-        with patch.object(m, 'root_home') as root:
-            self.quiet(m.root_test, self.device, self.args, IDENTITY)
-        config = root.call_args[0][3]
+    def test_repeated_home_preserves_native_choice_and_existing_states(self):
+        self.args.launcher = None;self.args.apply = True
+        self.quiet(m.home, self.device, self.args, IDENTITY)
+        self.root.assert_called_once()
+        config = self.root.call_args[0][3]
         self.assertEqual(config['TARGET_HOME'], '-')
         self.assertEqual(config['BEFORE_STOCK'], config['DESIRED_STOCK'])
         self.assertEqual(config['BEFORE_HIDDEN'], config['DESIRED_HIDDEN'])
         self.assertEqual(self.device.calls, [])
-        backup = json.loads(next(Path(self.args.output).glob('*/backup.json')).read_text())
-        self.assertEqual(backup['status'], 'complete')
-        self.assertEqual(backup['before'], backup['after'])
 
     def test_backup_bound_to_hardware_identity_and_transport(self):
         path = self.path / 'backup.json'

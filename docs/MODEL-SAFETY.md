@@ -4,7 +4,7 @@ Mutations require the exact Mantis/AFTMM NS6711 target listed in the main README
 
 Debloat uses ordinary ADB package disable states for user 0. It protects the stock launcher, Home-starter and the core preservation manifest. It does not invoke root, erase APKs or alter HOME.
 
-The separate HOME command uses the pinned exec-only temporary-root profile when necessary. Its protected action changes only the stock Home activity and Home-starter. It leaves the stock launcher package, Settings, Bluetooth and system image intact. At least one third-party HOME launcher must already be available. A preferred HOME is set only when explicitly requested with `--launcher`.
+The separate HOME command uses the pinned exec-only temporary-root profile on every applied deployment, including repeated runs. Its protected action changes only the stock Home activity and Home-starter. It leaves the stock launcher package, Settings, Bluetooth and system image intact. At least one third-party HOME launcher must already be available. A preferred HOME is set only when explicitly requested with `--launcher`.
 
 Bootfix is independently installed/configured from a supplied APK. It grants a secure-settings permission and enables an accessibility service while preserving the existing list. It does not use root or change HOME.
 

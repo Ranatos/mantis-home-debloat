@@ -250,35 +250,6 @@ def root_home(device, args, run, config):
                     '--action-script', str(action.resolve()), '--run-dir', str(run.resolve())], check=True)
 
 
-def root_test(device, args, identity):
-    _, stock = device.package(STOCK)
-    starter, _ = device.package(STARTER)
-    before = {'stock_component': activity_state(stock), 'starter_hidden': starter['hidden'], 'home': device.home()}
-    print('ROOT TEST: preserve current HOME states; no debloat or app installation.')
-    if not args.apply:
-        print('PLAN ONLY. Root test requires USB, network ADB and --apply --output DIRECTORY.')
-        return
-    run, backup = new_backup(args.output, 'root-test', identity, args.serial)
-    backup['before'] = before
-    write_json(run / 'backup.json', backup)
-    try:
-        root_home(device, args, run, {'TARGET_HOME': '-', 'OLD_HOME': before['home'] or '-',
-            'BEFORE_STOCK': before['stock_component'], 'BEFORE_HIDDEN': int(before['starter_hidden']),
-            'DESIRED_STOCK': before['stock_component'], 'DESIRED_HIDDEN': int(before['starter_hidden'])})
-        _, stock = device.package(STOCK)
-        starter, _ = device.package(STARTER)
-        after = {'stock_component': activity_state(stock), 'starter_hidden': starter['hidden'], 'home': device.home()}
-        if after != before:
-            raise Failure('HOME state differs after root test')
-        backup.update(status='complete', after=after)
-    except (Failure, subprocess.SubprocessError):
-        backup['status'] = 'failed-inspect-root-log'
-        raise
-    finally:
-        write_json(run / 'backup.json', backup)
-    print('ROOT_TEST=PASS backup=' + str(run / 'backup.json'))
-
-
 def home(device, args, identity):
     target = device.validate_launcher(args.launcher) if args.launcher else None
     if not device.launchers():
@@ -286,14 +257,15 @@ def home(device, args, identity):
     _, stock = device.package(STOCK)
     starter, _ = device.package(STARTER)
     before = {'stock_component': activity_state(stock), 'starter_hidden': starter['hidden'], 'home': device.home()}
-    needs_root = before['stock_component'] != 2 or not starter['hidden']
-    print('HOME target:', target)
-    print('Temporary root required:', needs_root)
+    print('HOME target:', target or 'native Android choice')
+    print('HOME deployment uses temporary root, including repeated runs.')
     if not args.apply:
         print('PLAN ONLY. No packages installed/debloated; no settings changed. Add --apply --output DIRECTORY.')
         return
-    if needs_root and not args.root_binary:
+    if not args.root_binary:
         raise Failure('--root-binary FILE is required before changing HOME on this device')
+    if not getattr(args, 'network_serial', None):
+        raise Failure('--network-serial IP:5555 is required alongside USB --serial for HOME deployment')
     if target:
         # Verify the selected app really opens before touching stock Home.
         result = device.shell('am', 'start', '-W', '-n', target)
@@ -307,12 +279,9 @@ def home(device, args, identity):
     backup.update(before=before, target=target)
     write_json(run / 'backup.json', backup)
     try:
-        if needs_root:
-            root_home(device, args, run, {'TARGET_HOME': target or '-', 'OLD_HOME': before['home'] or '-',
-                'BEFORE_STOCK': before['stock_component'], 'BEFORE_HIDDEN': int(before['starter_hidden']),
-                'DESIRED_STOCK': 2, 'DESIRED_HIDDEN': 1})
-        elif target:
-            device.shell('cmd', 'package', 'set-home-activity', '--user', '0', target)
+        root_home(device, args, run, {'TARGET_HOME': target or '-', 'OLD_HOME': before['home'] or '-',
+            'BEFORE_STOCK': before['stock_component'], 'BEFORE_HIDDEN': int(before['starter_hidden']),
+            'DESIRED_STOCK': 2, 'DESIRED_HIDDEN': 1})
         if target and device.home() != target:
             raise Failure('HOME readback does not match the requested launcher')
         _, stock_after = device.package(STOCK)
@@ -370,23 +339,21 @@ def main(argv=None):
     d = commands.add_parser('debloat', help='Preview or disable packages; never changes HOME')
     d.add_argument('--packages', default=str(ROOT / 'manifests/remove-user0.txt'))
     d.add_argument('--output')
-    h = commands.add_parser('home', help='Preview or select an installed native HOME launcher')
+    h = commands.add_parser('home', help='Deploy HOME replacement using temporary root; also supports repeated runs')
     h.add_argument('--launcher', help='Optional package.name/.HomeActivity; otherwise preserve native HOME choice')
     h.add_argument('--output')
     rd = commands.add_parser('restore-debloat');rd.add_argument('--backup', required=True)
     rh = commands.add_parser('restore-home');rh.add_argument('--backup', required=True)
-    rt = commands.add_parser('root-test', help='Test USB root path without changing HOME or debloating')
-    rt.add_argument('--output')
-    for p in (d, h, rd, rh, rt):
+    for p in (d, h, rd, rh):
         p.add_argument('--apply', action='store_true', help='Actually change the device; default is preview')
-    for p in (h, rh, rt):
+    for p in (h, rh):
         p.add_argument('--network-serial', help='Additional authorized network ADB connection to the same USB device')
         p.add_argument('--root-binary')
         p.add_argument('--root-profile', default=str(ROOT / 'exploit/profiles/mantis-NS6711-5908.conf'))
     args = parser.parse_args(argv)
     try:
         if getattr(args, 'apply', False):
-            if args.command in ('home', 'debloat', 'root-test') and not args.output:
+            if args.command in ('home', 'debloat') and not args.output:
                 raise Failure('--output DIRECTORY is required with --apply')
         device = Device(args.adb, args.serial)
         identity = device.identity()
@@ -396,7 +363,6 @@ def main(argv=None):
             print('Current HOME:', device.home())
         elif args.command == 'debloat':debloat(device, args, identity)
         elif args.command == 'home':home(device, args, identity)
-        elif args.command == 'root-test':root_test(device, args, identity)
         else:restore(device, args, identity)
         return 0
     except (Failure, OSError, ValueError, subprocess.SubprocessError) as error:

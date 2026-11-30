@@ -7,7 +7,7 @@ These scripts apply reversible changes over ADB to the **Amazon Fire TV Stick 4K
 | Command | Changes | Root needed? |
 | --- | --- | --- |
 | `debloat` | Disables packages from a configurable list for user 0; retains APKs and app data | No |
-| `home` | Disables Amazon's Home activity and hides its Home-starter | Temporary root for the initial protected changes |
+| `home` | Disables Amazon's Home activity and hides its Home-starter | Temporary root on every applied HOME deployment |
 
 The commands run independently and have separate backup/restore commands. They default to **preview**; only `--apply` changes the device. Install and configure a native Android HOME launcher before replacing Amazon Home. Launcher installation is left to the user.
 
@@ -50,8 +50,7 @@ This is not a 4K Max tool and is not a universal Fire OS 6 exploit. Other builds
 | Operation | USB ADB | Wi-Fi ADB |
 | --- | --- | --- |
 | Audit, previews, debloat and debloat restore | Yes | Yes |
-| Temporary-root HOME changes and `root-test` | Required as primary | Required as additional connection |
-| Set another default after stock HOME is already inactive (`home --launcher ...`) | Yes | Yes |
+| Applied HOME deployment and protected HOME restoration | Required as primary | Required as additional connection |
 | Bootfix install/configuration and settings restoration | Yes | Yes |
 
 For Wi-Fi, authorize network ADB on the stick, then connect:
@@ -114,7 +113,7 @@ Install and configure whichever launcher you want, then preview:
 python3 scripts/mantis.py --serial ADB_SERIAL home
 ```
 
-For the first stock-HOME replacement, build the exact temporary-root binary as described in [exploit/README.md](exploit/README.md), then run:
+For HOME deployment, build the exact temporary-root binary as described in [exploit/README.md](exploit/README.md), then run:
 
 ```sh
 python3 scripts/mantis.py --serial USB_SERIAL home \
@@ -125,9 +124,9 @@ python3 scripts/mantis.py --serial USB_SERIAL home \
 
 The default operation requires at least one enabled third-party HOME launcher, then changes **only** the Amazon `HomeActivity_vNext` component and `com.amazon.firehomestarter`. Press Home on the remote to use Android's native launcher choice. An existing default is preserved; the chooser appears only when Android has no default and multiple eligible activities. The script does not hardcode a launcher or clear preferences.
 
-Optionally add `--launcher your.launcher.package/.HomeActivity` to explicitly select a default over ADB. Only this optional mode opens the app to check it before changing HOME. If stock HOME is already inactive, changing the preference requires no root. The Amazon launcher package stays installed so its Settings activities remain available. No other packages are debloated and no apps are installed.
+Optionally add `--launcher your.launcher.package/.HomeActivity` to explicitly select a default over ADB. Only this optional mode opens the app to check it before changing HOME. Every applied `home` run executes GhostLock, even if Amazon Home is already inactive; already-correct package/component states are left as they are. The Amazon launcher package stays installed so its Settings activities remain available. No other packages are debloated and no apps are installed.
 
-The exploit is temporary and exec-only: no persistent root daemon, `su` installation, system-image patch or SELinux change is performed. Staged files are read back and hashed; the root profile is pinned. The script permits only one of its root attempts per boot and never retries the exploit automatically.
+Root runs only when applying `home`, or when `restore-home --apply` must restore protected package/component states. Audit, previews, debloat and Bootfix do not invoke GhostLock. The exploit is temporary and exec-only: no persistent root daemon, `su` installation, system-image patch or SELinux change is performed. Staged files are read back and hashed; the root profile is pinned. The script permits only one of its root attempts per boot and never retries the exploit automatically.
 
 Restore a HOME backup:
 
@@ -141,22 +140,6 @@ python3 scripts/mantis.py --serial USB_SERIAL restore-home \
 ```
 
 Backups are bound to the device hardware serial, firmware and ADB serial. Use the same authorized ADB serial for recovery. If there was no resolved HOME before the change, the backup cannot recreate an Android chooser preference; select another valid installed launcher with `home` instead.
-
-## Test the restored USB root path
-
-This test runs GhostLock and the HOME-only action with the existing states as the desired states. It does not change the launcher preference, debloat or install apps. It still performs a real temporary-root attempt; reboot before another attempt, including after a failure.
-
-```sh
-adb connect DEVICE_IP:5555
-adb devices -l
-python3 scripts/mantis.py --serial USB_SERIAL root-test \
-  --network-serial DEVICE_IP:5555 \
-  --root-binary "$PWD/private-build/ghostlock_root" \
-  --output "$PWD/private-backups"
-# Preview above; add --apply to perform the test.
-```
-
-Success ends with `ROOT_TEST=PASS`. Keep the printed backup directory; `deploy.log`, `root.log` and the action journal describe failures. The previous private Wi-Fi-only test wrapper is retired.
 
 ## Boot animation after replacing HOME
 
