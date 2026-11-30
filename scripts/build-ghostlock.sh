@@ -56,21 +56,23 @@ git -C "$ghostlock_dir" archive HEAD | tar -xf - -C "$build_dir"
 clang=$ndk_dir/$CLANG_REL
 make -C "$build_dir" NDK="$ndk_dir" CC="$clang" API=24 OUTDIR=build-original
 python3 "$ROOT/scripts/check-root-binary.py" "$build_dir/build-original/ghostlock_root"
-cp "$build_dir/build-original/ghostlock_root" "$ROOT/private-build/ghostlock_root-original"
+cp "$build_dir/build-original/ghostlock_root" "$ROOT/private-build/ghostlock_root"
 
 patch -d "$build_dir" -p1 < "$ROOT/exploit/patches/0002-local-reclaim-marker-fix.patch"
 [ "$(sha256sum "$build_dir/src/gl_root.c" | awk '{print $1}')" = 9b787667d7c8d5007e7bdb09c5c71f554ba61e9b8f4c675254b258e00d1d14cd ] || fail 'Reclaim fix source hash mismatch'
 make -C "$build_dir" NDK="$ndk_dir" CC="$clang" API=24 OUTDIR=build-reclaim-fix
 python3 "$ROOT/scripts/check-root-binary.py" "$build_dir/build-reclaim-fix/ghostlock_root"
 cp "$build_dir/build-reclaim-fix/ghostlock_root" "$ROOT/private-build/ghostlock_root-reclaim-fix"
-# Keep the existing deployment command working, but default it to the original port.
-cp "$ROOT/private-build/ghostlock_root-original" "$ROOT/private-build/ghostlock_root"
+# Remove the previous redundant alias only when it is identical to the original.
+obsolete=$ROOT/private-build/ghostlock_root-original
+if [ -f "$obsolete" ] && cmp -s "$obsolete" "$ROOT/private-build/ghostlock_root"; then
+  rm "$obsolete"
+fi
 (
   cd "$ROOT/private-build"
-  sha256sum ghostlock_root ghostlock_root-original ghostlock_root-reclaim-fix > ghostlock-variants.sha256
+  sha256sum ghostlock_root ghostlock_root-reclaim-fix > ghostlock-variants.sha256
   sha256sum ghostlock_root > ghostlock_root.sha256
 )
 printf 'ROOT_VARIANT=original\nROOT_BINARY=%s\n' "$ROOT/private-build/ghostlock_root"
-printf 'ROOT_BINARY_ORIGINAL=%s\n' "$ROOT/private-build/ghostlock_root-original"
 printf 'ROOT_BINARY_RECLAIM_FIX=%s\n' "$ROOT/private-build/ghostlock_root-reclaim-fix"
 printf '%s\n' 'ROOT_BUILD=PASS' 'HOST_SETUP=PASS'

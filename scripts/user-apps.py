@@ -102,7 +102,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--adb',default=host_tools.adb_default());p.add_argument('--serial',required=True)
     sub=p.add_subparsers(dest='command',required=True)
-    b=sub.add_parser('backup');b.add_argument('--output');b.add_argument('--aapt');b.add_argument('--apksigner')
+    b=sub.add_parser('backup');b.add_argument('--output',default=str(host_tools.ROOT/'private-backups'));b.add_argument('--aapt');b.add_argument('--apksigner')
     r=sub.add_parser('restore');r.add_argument('--manifest');r.add_argument('--apply',action='store_true')
     args=p.parse_args()
     try:

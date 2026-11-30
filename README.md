@@ -55,7 +55,19 @@ sh scripts/setup-macos-host.sh
 sh scripts/setup-linux-host.sh
 ```
 
-Both helpers ask before downloading the pinned NDK and building the pinned/patched source. Linux also offers to install missing host tools. The macOS helper also prepares `adb`, `aapt` and `apksigner`: it reuses installed tools or offers to install Google SDK platform-tools/build-tools 35.0.0. SDK license prompts remain interactive. Their paths are saved privately, so subsequent Python commands need no extra tool-path flags or shell-profile changes. It does not install Homebrew packages. Output: `private-build/ghostlock_root` (original Mantis port), plus explicitly named original and optional reclaim-fix binaries. No compiled root binary is published here. See [GhostLock build details](exploit/README.md).
+Both helpers ask before downloading the pinned NDK and building the pinned/patched source. Linux also offers to install missing host tools. The macOS helper also prepares `adb`, `aapt` and `apksigner`: it reuses installed tools or offers to install Google SDK platform-tools/build-tools 35.0.0. SDK license prompts remain interactive. Their paths are saved privately, so subsequent Python commands need no extra tool-path flags or shell-profile changes. It does not install Homebrew packages. Output: `private-build/ghostlock_root` (original Mantis port) and `private-build/ghostlock_root-reclaim-fix`. No compiled root binary is published here. See [GhostLock build details](exploit/README.md).
+
+Defaults are relative to the repository, regardless of your current working directory:
+
+| Setting | Default | Manual override |
+| --- | --- | --- |
+| Root binary | `private-build/ghostlock_root` (original Mantis port) | `--root-binary PATH` |
+| Backup directory | `private-backups/` (a separate directory for each run) | `--output DIRECTORY` |
+| Root profile | Pinned Mantis NS6711 profile | `--root-profile PATH` |
+| Debloat list | `manifests/remove-user0.txt` | `--packages PATH` |
+| ADB / APK tools | Installed or host-setup tools | `--adb`, `--aapt`, `--apksigner` |
+
+Device identifiers remain explicit: `--serial`, and for root also `--network-serial`. Restores require the specific backup file. Selecting a root binary does not compile it; run host setup first. Missing tools/binaries are reported rather than silently switching versions.
 
 ### 2. Replace Amazon Home
 
@@ -66,8 +78,7 @@ python3 scripts/mantis.py --serial USB_SERIAL home
 
 python3 scripts/mantis.py --serial USB_SERIAL home \
   --network-serial DEVICE_IP:5555 \
-  --root-binary "$PWD/private-build/ghostlock_root" \
-  --apply --output "$PWD/private-backups"
+  --apply
 ```
 
 This verifies/installs Aurora, runs the temporary-root HOME action, verifies the result and automatically configures Bootfix. Then press Home on the remote and select your launcher if prompted. It does not navigate through settings menus to rearrange or test the launcher's interface.
@@ -85,7 +96,7 @@ Bootfix is installed as a normal app after HOME succeeds; it needs no root itsel
 
 ### Optional GhostLock fallback
 
-Start with `private-build/ghostlock_root` (the original Mantis port). Both host helpers also build `private-build/ghostlock_root-reclaim-fix`, which changes two reclaim-marker lookups from `ASHMEM_MISC_FOPS` to `0`.
+Start with `private-build/ghostlock_root` (the original Mantis port). The host helpers also build `private-build/ghostlock_root-reclaim-fix`, which changes two reclaim-marker lookups from `ASHMEM_MISC_FOPS` to `0`.
 
 This alternative was introduced after the original port reported:
 
@@ -94,7 +105,7 @@ This alternative was introduced after the original port reported:
 [-] fops marker absent from every reclaim socket; holding reclaim
 ```
 
-If that exact error occurs, reboot the stick before another root attempt, then repeat the same HOME command with this argument instead:
+If that exact error occurs, reboot the stick before another root attempt, then add this argument to the same HOME command:
 
 ```sh
 --root-binary "$PWD/private-build/ghostlock_root-reclaim-fix"
@@ -107,7 +118,7 @@ This is an experimental alternative, not a guaranteed fix. It previously succeed
 ```sh
 python3 scripts/mantis.py --serial USB_SERIAL debloat
 python3 scripts/mantis.py --serial USB_SERIAL debloat \
-  --apply --output "$PWD/private-backups"
+  --apply
 ```
 
 Review the preview first. Use `--packages /path/to/packages.txt` for a custom list (one package per line, `#` comments allowed). Debloat can affect app behavior. Failed operations attempt to roll back their recorded changes and report incomplete recovery.
@@ -122,7 +133,6 @@ python3 scripts/mantis.py --serial USB_SERIAL restore-debloat \
 
 python3 scripts/mantis.py --serial USB_SERIAL restore-home \
   --network-serial DEVICE_IP:5555 \
-  --root-binary "$PWD/private-build/ghostlock_root" \
   --backup /path/to/home-RUN/backup.json
 ```
 
@@ -133,8 +143,7 @@ HOME restoration includes the recorded Amazon Appstore visibility in new backups
 To save user-app APKs before a manual factory reset:
 
 ```sh
-python3 scripts/user-apps.py --serial USB_SERIAL backup \
-  --output "$PWD/private-backups" --aapt /path/to/aapt --apksigner /path/to/apksigner
+python3 scripts/user-apps.py --serial USB_SERIAL backup
 
 python3 scripts/user-apps.py --serial USB_SERIAL restore \
   --manifest /path/to/user-apps-RUN/manifest.json

@@ -208,7 +208,7 @@ def debloat(device, args, identity):
         else:
             print('SKIP already inactive:', name)
     if not args.apply:
-        print('PLAN ONLY. Add --apply --output DIRECTORY to disable these packages. HOME is untouched.')
+        print('PLAN ONLY. Add --apply to disable these packages. HOME is untouched.')
         return
     run, backup = new_backup(args.output, 'debloat', identity, args.serial)
     backup['entries'] = []
@@ -278,7 +278,7 @@ def home(device, args, identity):
     print('APPSTORE: keep/show Amazon; skip Aurora' if keep_appstore else 'APPSTORE: install latest stable Aurora, then hide Amazon Appstore')
     print('HOME deployment uses temporary root, then automatically installs/configures Bootfix.')
     if not args.apply:
-        print('PLAN ONLY. HOME replacement then Bootfix installation/configuration. Add --apply --output DIRECTORY.')
+        print('PLAN ONLY. HOME replacement then Bootfix installation/configuration. Add --apply.')
         return
     if not args.root_binary:
         raise Failure('--root-binary FILE is required before changing HOME on this device')
@@ -389,10 +389,10 @@ def main(argv=None):
     commands.add_parser('audit', help='Read-only device/launcher inventory')
     d = commands.add_parser('debloat', help='Preview or disable packages; never changes HOME')
     d.add_argument('--packages', default=str(ROOT / 'manifests/remove-user0.txt'))
-    d.add_argument('--output')
+    d.add_argument('--output', default=str(ROOT / 'private-backups'), help='Backup directory (default: repository private-backups)')
     h = commands.add_parser('home', help='Deploy HOME replacement using temporary root; also supports repeated runs')
     h.add_argument('--launcher', help='Optional package.name/.HomeActivity; otherwise preserve native HOME choice')
-    h.add_argument('--output')
+    h.add_argument('--output', default=str(ROOT / 'private-backups'), help='Backup directory (default: repository private-backups)')
     h.add_argument('--bootfix-apk', help='Optional trusted Bootfix APK; default is pinned upstream APK')
     h.add_argument('--aapt', help='SDK aapt path for APK validation before root')
     h.add_argument('--apksigner', help='SDK apksigner path for official Aurora signer verification')
@@ -403,7 +403,7 @@ def main(argv=None):
         p.add_argument('--apply', action='store_true', help='Actually change the device; default is preview')
     for p in (h, rh):
         p.add_argument('--network-serial', help='Additional authorized network ADB connection to the same USB device')
-        p.add_argument('--root-binary')
+        p.add_argument('--root-binary', default=str(ROOT / 'private-build/ghostlock_root'), help='Root executable (default: original Mantis build in private-build/ghostlock_root)')
         p.add_argument('--root-profile', default=str(ROOT / 'exploit/profiles/mantis-NS6711-5908.conf'))
     args = parser.parse_args(argv)
     try:

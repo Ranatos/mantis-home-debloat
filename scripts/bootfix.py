@@ -121,7 +121,7 @@ def verify_boot_signal(device, backup, path):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--adb', default=host_tools.adb_default());p.add_argument('--serial', required=True)
-    p.add_argument('--apply', action='store_true');p.add_argument('--output')
+    p.add_argument('--apply', action='store_true');p.add_argument('--output', default=str(mantis.ROOT / 'private-backups'))
     action = p.add_mutually_exclusive_group(required=True)
     action.add_argument('--apk', type=Path);action.add_argument('--restore', type=Path)
     p.add_argument('--aapt', help='SDK build-tools aapt; checks APK identity before install')

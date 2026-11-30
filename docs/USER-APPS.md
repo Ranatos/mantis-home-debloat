@@ -5,11 +5,10 @@ This does not reset the device and does not back up private app data, logins, of
 ## Before resetting
 
 ```sh
-python3 scripts/user-apps.py --serial ADB_SERIAL backup \
-  --output "$PWD/private-backups" \
-  --aapt /path/to/build-tools/aapt \
-  --apksigner /path/to/build-tools/apksigner
+python3 scripts/user-apps.py --serial ADB_SERIAL backup
 ```
+
+Backups default to the repository’s `private-backups/`; `--output`, `--aapt` and `--apksigner` can override the prepared defaults.
 
 Keep the printed `manifest.json` and its whole directory outside the stick. Only a backup with `status: complete` and no errors is ready for reinstall. The actual factory reset remains a separate manual action. The backup is private and must not be uploaded to GitHub.
 

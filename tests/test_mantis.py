@@ -220,9 +220,30 @@ class MantisTests(unittest.TestCase):
         wrong = dict(IDENTITY, **{'ro.serialno': 'OTHER'})
         with self.assertRaises(m.Failure):m.read_backup(path, 'home', wrong, 'TEST')
 
-    def test_missing_apply_backup_is_rejected_before_adb(self):
-        with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(m.main(['--adb', '/nonexistent/adb', '--serial', 'TEST', 'debloat', '--apply']), 1)
+    def test_cli_uses_default_root_and_backup_paths(self):
+        with patch.object(m,'Device') as device, patch.object(m,'home') as home, \
+             contextlib.redirect_stdout(io.StringIO()):
+            device.return_value.identity.return_value = IDENTITY
+            self.assertEqual(m.main(['--serial','TEST','home','--network-serial','192.0.2.1:5555','--apply']),0)
+        args = home.call_args.args[1]
+        self.assertEqual(args.root_binary,str(m.ROOT/'private-build/ghostlock_root'))
+        self.assertEqual(args.output,str(m.ROOT/'private-backups'))
+        self.assertEqual(args.root_profile,str(m.ROOT/'exploit/profiles/mantis-NS6711-5908.conf'))
+
+    def test_cli_manual_paths_override_defaults(self):
+        with patch.object(m,'Device') as device, patch.object(m,'home') as home:
+            device.return_value.identity.return_value = IDENTITY
+            self.assertEqual(m.main(['--serial','TEST','home','--root-binary','/custom/root',
+                                     '--output','/custom/backups']),0)
+        args = home.call_args.args[1]
+        self.assertEqual(args.root_binary,'/custom/root')
+        self.assertEqual(args.output,'/custom/backups')
+
+    def test_cli_debloat_uses_default_backup_directory(self):
+        with patch.object(m,'Device') as device, patch.object(m,'debloat') as debloat:
+            device.return_value.identity.return_value = IDENTITY
+            self.assertEqual(m.main(['--serial','TEST','debloat','--apply']),0)
+        self.assertEqual(debloat.call_args.args[1].output,str(m.ROOT/'private-backups'))
 
 
 if __name__ == '__main__':unittest.main()
