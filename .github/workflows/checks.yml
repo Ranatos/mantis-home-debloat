@@ -1,9 +1,9 @@
 name: Script checks
 on:
   push:
-    branches: [modern]
+    branches: [main]
   pull_request:
-    branches: [modern]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read

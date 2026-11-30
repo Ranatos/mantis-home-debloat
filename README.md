@@ -1,6 +1,6 @@
 # Mantis Home & Debloat
 
-[Source](https://github.com/Ranatos/mantis-home-debloat) · [Issues](https://github.com/Ranatos/mantis-home-debloat/issues)
+[Source](https://github.com/Ranatos/mantis-home-debloat/tree/main) · [Issues](https://github.com/Ranatos/mantis-home-debloat/issues)
 
 **Replace Amazon Home with a launcher of your choice and optionally debloat a first-generation Fire TV Stick 4K.** HOME replacement and debloat are separate operations. No specific launcher is bundled or required. An example compatible launcher is [Modern Leanback](https://github.com/Ranatos/ModernLeanback).
 
