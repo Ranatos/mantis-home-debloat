@@ -3,7 +3,8 @@
   "repository": "Ranatos/firetv-mantis-standalone",
   "baseline": "fe1a963efbd2e8eec04415cb1a2243cd37c423c2",
   "public_docs": [
-    "docs/USER-APPS.md"
+    "docs/USER-APPS.md",
+    "docs/UPSTREAM-COMPARISON.md"
   ],
   "public_data": [
     "manifests/remove-if-present-user0.txt"

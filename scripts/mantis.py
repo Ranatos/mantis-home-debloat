@@ -22,6 +22,8 @@ STOCK = 'com.amazon.tv.launcher'
 ACTIVITY = 'com.amazon.tv.launcher.ui.HomeActivity_vNext'
 STARTER = 'com.amazon.firehomestarter'
 APPSTORE = 'com.amazon.venezia'
+OTA_PACKAGES = ('com.amazon.tv.forcedotaupdater.v2', 'com.amazon.device.software.ota',
+                'com.amazon.device.software.ota.override')
 PACKAGE = re.compile(r'[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+\Z')
 COMPONENT = re.compile(r'([A-Za-z][A-Za-z0-9_.]*)/([A-Za-z_.$][A-Za-z0-9_.$]*)\Z')
 
@@ -262,6 +264,31 @@ def install_home_bootfix(args, run, apk, aapt):
                     '--apply', '--output', str(run / 'bootfix')], check=True)
 
 
+def ota_states(device, packages=OTA_PACKAGES):
+    states = {}
+    for package in packages:
+        if package not in OTA_PACKAGES:raise Failure('Unknown OTA package in backup')
+        state, _ = device.package(package)
+        if not state['installed']:raise Failure('Required OTA package unavailable: ' + package)
+        states[package] = state['hidden']
+    return states
+
+
+def ota_config(before, desired):
+    config = {}
+    for package, hidden in desired.items():
+        if package not in OTA_PACKAGES or type(hidden) is not bool or type(before.get(package)) is not bool:
+            raise Failure('Invalid OTA state in backup')
+        index = OTA_PACKAGES.index(package)
+        config['BEFORE_OTA_' + str(index)] = int(before[package])
+        config['DESIRED_OTA_' + str(index)] = int(hidden)
+    return config
+
+
+def verify_ota(device, expected):
+    if ota_states(device, expected) != expected:raise Failure('OTA update-blocking state readback failed')
+
+
 def home(device, args, identity):
     target = device.validate_launcher(args.launcher) if args.launcher else None
     if not device.launchers():
@@ -271,11 +298,13 @@ def home(device, args, identity):
     before = {'stock_component': activity_state(stock), 'starter_hidden': starter['hidden'], 'home': device.home()}
     appstore, _ = device.package(APPSTORE)
     before['appstore_hidden'] = appstore['hidden'] if appstore['installed'] else None
+    before['ota_hidden'] = ota_states(device)
     keep_appstore = getattr(args, 'keep_amazon_appstore', False)
     desired_store = 0 if keep_appstore else 1
     if before['appstore_hidden'] is None:desired_store = -1
     print('HOME target:', target or 'native Android choice')
     print('APPSTORE: keep/show Amazon; skip Aurora' if keep_appstore else 'APPSTORE: install latest stable Aurora, then hide Amazon Appstore')
+    print('OTA: hide all three Fire OS update packages using temporary root')
     print('HOME deployment uses temporary root, then automatically installs/configures Bootfix.')
     if not args.apply:
         print('PLAN ONLY. HOME replacement then Bootfix installation/configuration. Add --apply.')
@@ -313,7 +342,8 @@ def home(device, args, identity):
             'BEFORE_STOCK': before['stock_component'], 'BEFORE_HIDDEN': int(before['starter_hidden']),
             'DESIRED_STOCK': 2, 'DESIRED_HIDDEN': 1,
             'BEFORE_STORE': int(before['appstore_hidden']) if before['appstore_hidden'] is not None else -1,
-            'DESIRED_STORE': desired_store})
+            'DESIRED_STORE': desired_store,
+            **ota_config(before['ota_hidden'], dict.fromkeys(OTA_PACKAGES, True))})
         if target and device.home() != target:
             raise Failure('HOME readback does not match the requested launcher')
         _, stock_after = device.package(STOCK)
@@ -323,6 +353,7 @@ def home(device, args, identity):
         if desired_store != -1:
             store_after, _ = device.package(APPSTORE)
             if int(store_after['hidden']) != desired_store:raise Failure('Amazon Appstore visibility readback failed')
+        verify_ota(device, dict.fromkeys(OTA_PACKAGES, True))
         backup.update(home_status='complete', status='home-complete-bootfix-pending',
                       bootfix_output=str(run / 'bootfix'), bootfix_apk_sha256=hashlib.sha256(bootfix_apk.read_bytes()).hexdigest())
         write_json(run / 'backup.json', backup)
@@ -362,6 +393,11 @@ def restore(device, args, identity):
         if store_before is not None:
             store_current, _ = device.package(APPSTORE)
             needs_root = needs_root or store_current['hidden'] != store_before
+        ota_before = before.get('ota_hidden', {})
+        if not isinstance(ota_before, dict):raise Failure('Invalid OTA backup')
+        ota_current = ota_states(device, ota_before)
+        ota_restore = ota_config(ota_current, ota_before)
+        needs_root = needs_root or ota_current != ota_before
         old_home = before.get('home')
         if old_home:
             old_home = component(old_home)
@@ -373,11 +409,13 @@ def restore(device, args, identity):
                 'BEFORE_STOCK': activity_state(stock), 'BEFORE_HIDDEN': int(starter['hidden']),
                 'DESIRED_STOCK': before['stock_component'], 'DESIRED_HIDDEN': int(before['starter_hidden']),
                 'BEFORE_STORE': int(store_current['hidden']) if store_current is not None else -1,
-                'DESIRED_STORE': int(store_before) if store_before is not None else -1})
+                'DESIRED_STORE': int(store_before) if store_before is not None else -1,
+                **ota_restore})
         else:
             device.shell('cmd', 'package', 'set-home-activity', '--user', '0', old_home)
         if device.home() != old_home:
             raise Failure('Restored HOME did not match backup')
+        verify_ota(device, ota_before)
     print('RESTORE=PASS')
 
 

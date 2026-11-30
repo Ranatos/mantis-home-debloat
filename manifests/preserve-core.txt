@@ -49,3 +49,6 @@ com.android.settings
 com.android.systemui
 com.amazon.android.marketplace
 com.amazon.venezia
+com.amazon.tv.forcedotaupdater.v2
+com.amazon.device.software.ota
+com.amazon.device.software.ota.override

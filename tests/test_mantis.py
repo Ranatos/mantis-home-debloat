@@ -30,6 +30,8 @@ class FakeDevice:
                        m.STOCK: {'installed': True, 'hidden': False, 'enabled': 0},
                        m.STARTER: {'installed': True, 'hidden': True, 'enabled': 0},
                        m.APPSTORE: {'installed': True, 'hidden': False, 'enabled': 0}}
+        for package in m.OTA_PACKAGES:
+            self.states[package] = {'installed': True, 'hidden': False, 'enabled': 0}
         self.calls = []
         self.current_home = 'old.launcher/old.launcher.Home'
         self.fail_package = None
@@ -70,6 +72,9 @@ class MantisTests(unittest.TestCase):
         self.args = SimpleNamespace(packages=str(self.list), apply=False, output=str(self.path / 'backups'),
                                     serial='TEST', launcher=TARGET, root_binary='/mock/fixed-root', network_serial='192.0.2.1:5555', keep_amazon_appstore=True)
         def root_action(device, args, run, config):
+            for index, package in enumerate(m.OTA_PACKAGES):
+                if 'DESIRED_OTA_'+str(index) in config:
+                    device.states[package]['hidden'] = bool(config['DESIRED_OTA_'+str(index)])
             if config['TARGET_HOME'] != '-':device.current_home = config['TARGET_HOME']
             if config.get('DESIRED_STORE',-1) != -1:device.states[m.APPSTORE]['hidden']=bool(config['DESIRED_STORE'])
         self.root = patch.object(m, 'root_home', side_effect=root_action).start()
@@ -164,6 +169,7 @@ class MantisTests(unittest.TestCase):
         order = []
         def root(device, args, run, config):
             order.append('root');device.current_home = config['TARGET_HOME']
+            for package in m.OTA_PACKAGES:device.states[package]['hidden'] = True
         def bootfix(args, run, apk, aapt):
             self.assertEqual(self.device.current_home, TARGET)
             order.append('bootfix')
@@ -210,6 +216,43 @@ class MantisTests(unittest.TestCase):
         self.quiet(m.home,self.device,self.args,IDENTITY)
         self.assertFalse(self.device.states[m.APPSTORE]['hidden'])
         self.assertEqual(self.root.call_args[0][3]['DESIRED_STORE'],0)
+
+    def test_home_records_blocks_and_restores_mixed_ota_states(self):
+        self.args.apply = True
+        self.device.states[m.OTA_PACKAGES[0]]['hidden'] = True
+        self.device.states[m.OTA_PACKAGES[1]]['enabled'] = 3
+        expected = {p:self.device.states[p]['hidden'] for p in m.OTA_PACKAGES}
+        self.quiet(m.home,self.device,self.args,IDENTITY)
+        path = next(Path(self.args.output).glob('*/backup.json'))
+        backup = json.loads(path.read_text())
+        self.assertEqual(backup['before']['ota_hidden'],expected)
+        self.assertTrue(all(self.device.states[p]['hidden'] for p in m.OTA_PACKAGES))
+        self.args.command='restore-home';self.args.backup=str(path)
+        self.quiet(m.restore,self.device,self.args,IDENTITY)
+        self.assertEqual({p:self.device.states[p]['hidden'] for p in m.OTA_PACKAGES},expected)
+        self.assertEqual(self.device.states[m.OTA_PACKAGES[1]]['enabled'],3)
+
+    def test_missing_ota_package_stops_before_root(self):
+        self.args.apply=True
+        self.device.states[m.OTA_PACKAGES[0]]['installed']=False
+        with self.assertRaisesRegex(m.Failure,'Required OTA package'):
+            self.quiet(m.home,self.device,self.args,IDENTITY)
+        self.root.assert_not_called();self.install_bootfix.assert_not_called()
+
+    def test_legacy_home_backup_without_ota_does_not_change_ota(self):
+        self.args.apply=True
+        self.quiet(m.home,self.device,self.args,IDENTITY)
+        path=next(Path(self.args.output).glob('*/backup.json'))
+        backup=json.loads(path.read_text());backup['before'].pop('ota_hidden');m.write_json(path,backup)
+        self.root.reset_mock();self.args.command='restore-home';self.args.backup=str(path)
+        self.quiet(m.restore,self.device,self.args,IDENTITY)
+        self.assertTrue(all(self.device.states[p]['hidden'] for p in m.OTA_PACKAGES))
+        if self.root.called:
+            self.assertFalse(any(k.startswith('DESIRED_OTA_') for k in self.root.call_args.args[3]))
+
+    def test_ota_packages_rejected_in_custom_debloat_list(self):
+        self.list.write_text(m.OTA_PACKAGES[0]+'\n')
+        with self.assertRaises(m.Failure):m.packages(self.list)
 
     def test_backup_bound_to_hardware_identity_and_transport(self):
         path = self.path / 'backup.json'

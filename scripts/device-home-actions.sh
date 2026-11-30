@@ -6,6 +6,11 @@ changed_stock=0
 changed_starter=0
 changed_preference=0
 changed_store=0
+changed_ota=
+# Missing OTA fields mean an older backup: leave OTA state untouched.
+OTA_PLAN="${BEFORE_OTA_0:--1}:${DESIRED_OTA_0:--1}:com.amazon.tv.forcedotaupdater.v2
+${BEFORE_OTA_1:--1}:${DESIRED_OTA_1:--1}:com.amazon.device.software.ota
+${BEFORE_OTA_2:--1}:${DESIRED_OTA_2:--1}:com.amazon.device.software.ota.override"
 BEFORE_STORE=${BEFORE_STORE:--1}
 DESIRED_STORE=${DESIRED_STORE:--1}
 STOCK='com.amazon.tv.launcher/.ui.HomeActivity_vNext'
@@ -52,8 +57,27 @@ set_store() {
     *) return 1 ;;
   esac
 }
+package_hidden() {
+  dumpsys package "$1" | grep -F 'User 0:' | grep -Fq 'hidden=true'
+}
+set_package_hidden() {
+  case "$1" in
+    0) pm unhide --user 0 "$2" ;;
+    1) pm hide --user 0 "$2" ;;
+    *) return 1 ;;
+  esac
+}
+verify_package_hidden() {
+  if [ "$1" = 1 ]; then package_hidden "$2"
+  else ! package_hidden "$2"; fi
+}
 rollback() {
   status=0
+  for ota_change in $changed_ota; do
+    ota_old=${ota_change%%:*}; ota_package=${ota_change#*:}
+    set_package_hidden "$ota_old" "$ota_package" || status=1
+    verify_package_hidden "$ota_old" "$ota_package" || status=1
+  done
   if [ "$changed_store" = 1 ]; then set_store "$BEFORE_STORE" || status=1; fi
   if [ "$changed_stock" = 1 ]; then set_stock "$BEFORE_STOCK" || status=1; fi
   if [ "$changed_starter" = 1 ]; then set_hidden "$BEFORE_HIDDEN" || status=1; fi
@@ -84,9 +108,27 @@ case "$BEFORE_STORE:$DESIRED_STORE" in -1:-1|[01]:[01]) ;; *) fail invalid-store
 if [ "$DESIRED_STORE" = 1 ]; then
   pm list packages -e --user 0 | grep -Fx 'package:com.aurora.store' >/dev/null || fail aurora-not-installed
 fi
+# Validate every requested OTA state before changing any packages.
+for ota_entry in $OTA_PLAN; do
+  ota_before=${ota_entry%%:*}; ota_rest=${ota_entry#*:}
+  ota_desired=${ota_rest%%:*}; ota_package=${ota_rest#*:}
+  case "$ota_before:$ota_desired" in -1:-1) continue ;; [01]:[01]) ;; *) fail invalid-ota-state ;; esac
+  dumpsys package "$ota_package" | grep -F 'User 0:' | grep -Fq 'installed=true' || fail "ota-missing-$ota_package"
+done
 # Keep stock Settings and device services available: only the specific Home activity changes.
 for package in com.amazon.tv.launcher com.amazon.tv.settings.v2 com.android.bluetooth; do
   pm list packages -e --user 0 | grep -Fx "package:$package" >/dev/null || fail "protected-$package"
+done
+# Block OTA within the same root transaction; restore recorded states on failure.
+for ota_entry in $OTA_PLAN; do
+  ota_before=${ota_entry%%:*}; ota_rest=${ota_entry#*:}
+  ota_desired=${ota_rest%%:*}; ota_package=${ota_rest#*:}
+  [ "$ota_desired" != -1 ] || continue
+  if [ "$ota_before" != "$ota_desired" ]; then
+    changed_ota="$ota_before:$ota_package $changed_ota"
+    set_package_hidden "$ota_desired" "$ota_package" || fail "ota-state-$ota_package"
+  fi
+  verify_package_hidden "$ota_desired" "$ota_package" || fail "ota-readback-$ota_package"
 done
 if [ "$BEFORE_HIDDEN" != "$DESIRED_HIDDEN" ]; then
   changed_starter=1

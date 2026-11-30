@@ -25,7 +25,11 @@ elif name=='pm':
  else:
   s['mutations'].append([name]+args)
   target=args[-1]
-  if target=='com.amazon.firehomestarter':s['hidden']=args[0]=='hide'
+  if target in s.get('ota',{}):
+   s['ota'][target]=args[0]=='hide'
+   if target==s.get('reject_ota') and not s.get('rejected_ota'):
+    s['rejected_ota']=True;save();raise SystemExit(1)
+  elif target=='com.amazon.firehomestarter':s['hidden']=args[0]=='hide'
   elif target=='com.amazon.venezia':s['store_hidden']=args[0]=='hide'
   elif target=='com.amazon.tv.launcher/.ui.HomeActivity_vNext':s['component']={'default-state':0,'enable':1,'disable':2}[args[0]]
   else:raise SystemExit('unexpected package mutation')
@@ -39,7 +43,8 @@ elif name=='cmd':
   s['home']=args[-1];save();print('Success')
  else:raise SystemExit('unexpected command')
 elif name=='dumpsys':
- if args[-1]=='com.amazon.venezia':print('    User 0: installed=true hidden='+str(s.get('store_hidden',False)).lower()+' enabled=0')
+ if args[-1] in s.get('ota',{}):print('    User 0: installed=true hidden='+str(s['ota'][args[-1]]).lower()+' enabled=3')
+ elif args[-1]=='com.amazon.venezia':print('    User 0: installed=true hidden='+str(s.get('store_hidden',False)).lower()+' enabled=0')
  elif args[-1]=='com.amazon.firehomestarter':print('    User 0: installed=true hidden='+str(s['hidden']).lower()+' enabled=0')
  elif args[-1]=='com.amazon.tv.launcher':
   print('    User 0: installed=true hidden=false enabled=0')
@@ -58,7 +63,7 @@ class HomeActionTests(unittest.TestCase):
             p=self.bin/name;p.write_text('#!'+sys.executable+'\n'+FAKE);p.chmod(0o700)
         self.state = self.path/'state.json'
         self.initial = {'properties':dict(mantis.EXPECTED),'component':0,'hidden':False,
-                        'home':'com.amazon.tv.launcher/com.amazon.tv.launcher.ui.HomeActivity_vNext','mutations':[]}
+                        'home':'com.amazon.tv.launcher/com.amazon.tv.launcher.ui.HomeActivity_vNext','mutations':[], 'ota':dict.fromkeys(mantis.OTA_PACKAGES,False)}
         self.state.write_text(json.dumps(self.initial))
         self.env = dict(os.environ, PATH=str(self.bin)+os.pathsep+os.environ['PATH'], MOCK_STATE=str(self.state))
 
@@ -123,6 +128,39 @@ class HomeActionTests(unittest.TestCase):
         result=self.run_action(BEFORE_STORE=1,DESIRED_STORE=0)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
         self.assertFalse(json.loads(self.state.read_text())['store_hidden'])
+
+    def ota_plan(self, before=None, desired=None):
+        before=before or dict.fromkeys(mantis.OTA_PACKAGES,False)
+        desired=desired or dict.fromkeys(mantis.OTA_PACKAGES,True)
+        return mantis.ota_config(before,desired)
+
+    def test_ota_hidden_in_same_transaction_and_restored_to_mixed_states(self):
+        before=dict.fromkeys(mantis.OTA_PACKAGES,False);before[mantis.OTA_PACKAGES[0]]=True
+        state=dict(self.initial,ota=before);self.state.write_text(json.dumps(state))
+        result=self.run_action(**self.ota_plan(before))
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        state=json.loads(self.state.read_text());self.assertTrue(all(state['ota'].values()))
+        self.assertEqual(len([c for c in state['mutations'] if c[-1] in mantis.OTA_PACKAGES]),2)
+        result=self.run_action(BEFORE_STOCK=2,BEFORE_HIDDEN=1,DESIRED_STOCK=0,DESIRED_HIDDEN=0,
+                               **self.ota_plan(dict.fromkeys(mantis.OTA_PACKAGES,True),before))
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertEqual(json.loads(self.state.read_text())['ota'],before)
+
+    def test_ota_rolls_back_if_later_home_change_fails(self):
+        state=dict(self.initial,reject_target='example.launcher/example.launcher.Home')
+        self.state.write_text(json.dumps(state))
+        result=self.run_action(**self.ota_plan())
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('ROOT_ROLLBACK=PASS',result.stdout)
+        self.assertFalse(any(json.loads(self.state.read_text())['ota'].values()))
+
+    def test_partial_ota_failure_rolls_back_without_home_changes(self):
+        state=dict(self.initial,reject_ota=mantis.OTA_PACKAGES[1]);self.state.write_text(json.dumps(state))
+        result=self.run_action(**self.ota_plan())
+        self.assertNotEqual(result.returncode,0)
+        state=json.loads(self.state.read_text())
+        self.assertFalse(any(state['ota'].values()));self.assertEqual(state['component'],0)
+        self.assertIn('ROOT_ROLLBACK=PASS',result.stdout)
 
     def test_wrong_firmware_never_changes_packages(self):
         state=json.loads(self.state.read_text());state['properties']['ro.build.id']='OTHER'
