@@ -22,6 +22,7 @@ STOCK = 'com.amazon.tv.launcher'
 ACTIVITY = 'com.amazon.tv.launcher.ui.HomeActivity_vNext'
 STARTER = 'com.amazon.firehomestarter'
 APPSTORE = 'com.amazon.venezia'
+IMDB = 'com.imdb.livingroom.firetv'
 OTA_PACKAGES = ('com.amazon.tv.forcedotaupdater.v2', 'com.amazon.device.software.ota',
                 'com.amazon.device.software.ota.override')
 PACKAGE = re.compile(r'[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+\Z')
@@ -99,6 +100,8 @@ class Device:
 
     def package(self, name):
         text = self.shell('dumpsys', 'package', name)
+        if 'Unable to find package' in text or 'Unknown package:' in text:
+            return {'installed': False, 'hidden': False, 'enabled': 0}, text
         return user_state(text), text
 
     def home(self):
@@ -299,12 +302,15 @@ def home(device, args, identity):
     appstore, _ = device.package(APPSTORE)
     before['appstore_hidden'] = appstore['hidden'] if appstore['installed'] else None
     before['ota_hidden'] = ota_states(device)
+    imdb, _ = device.package(IMDB)
+    before['imdb_hidden'] = imdb['hidden'] if imdb['installed'] else None
     keep_appstore = getattr(args, 'keep_amazon_appstore', False)
     desired_store = 0 if keep_appstore else 1
     if before['appstore_hidden'] is None:desired_store = -1
     print('HOME target:', target or 'native Android choice')
     print('APPSTORE: keep/show Amazon; skip Aurora' if keep_appstore else 'APPSTORE: install latest stable Aurora, then hide Amazon Appstore')
     print('OTA: hide all three Fire OS update packages using temporary root')
+    print('IMDb: hide visible TV app if installed')
     print('HOME deployment uses temporary root, then automatically installs/configures Bootfix.')
     if not args.apply:
         print('PLAN ONLY. HOME replacement then Bootfix installation/configuration. Add --apply.')
@@ -343,6 +349,8 @@ def home(device, args, identity):
             'DESIRED_STOCK': 2, 'DESIRED_HIDDEN': 1,
             'BEFORE_STORE': int(before['appstore_hidden']) if before['appstore_hidden'] is not None else -1,
             'DESIRED_STORE': desired_store,
+            'BEFORE_IMDB': int(before['imdb_hidden']) if before['imdb_hidden'] is not None else -1,
+            'DESIRED_IMDB': 1 if before['imdb_hidden'] is not None else -1,
             **ota_config(before['ota_hidden'], dict.fromkeys(OTA_PACKAGES, True))})
         if target and device.home() != target:
             raise Failure('HOME readback does not match the requested launcher')
@@ -354,6 +362,9 @@ def home(device, args, identity):
             store_after, _ = device.package(APPSTORE)
             if int(store_after['hidden']) != desired_store:raise Failure('Amazon Appstore visibility readback failed')
         verify_ota(device, dict.fromkeys(OTA_PACKAGES, True))
+        if before['imdb_hidden'] is not None:
+            imdb_after, _ = device.package(IMDB)
+            if not imdb_after['installed'] or not imdb_after['hidden']:raise Failure('IMDb visibility readback failed')
         backup.update(home_status='complete', status='home-complete-bootfix-pending',
                       bootfix_output=str(run / 'bootfix'), bootfix_apk_sha256=hashlib.sha256(bootfix_apk.read_bytes()).hexdigest())
         write_json(run / 'backup.json', backup)
@@ -393,6 +404,13 @@ def restore(device, args, identity):
         if store_before is not None:
             store_current, _ = device.package(APPSTORE)
             needs_root = needs_root or store_current['hidden'] != store_before
+        imdb_before = before.get('imdb_hidden')
+        imdb_current = None
+        if imdb_before is not None:
+            if type(imdb_before) is not bool:raise Failure('Invalid IMDb state in backup')
+            imdb_current, _ = device.package(IMDB)
+            if not imdb_current['installed']:raise Failure('Recorded IMDb package is no longer installed')
+            needs_root = needs_root or imdb_current['hidden'] != imdb_before
         ota_before = before.get('ota_hidden', {})
         if not isinstance(ota_before, dict):raise Failure('Invalid OTA backup')
         ota_current = ota_states(device, ota_before)
@@ -410,12 +428,17 @@ def restore(device, args, identity):
                 'DESIRED_STOCK': before['stock_component'], 'DESIRED_HIDDEN': int(before['starter_hidden']),
                 'BEFORE_STORE': int(store_current['hidden']) if store_current is not None else -1,
                 'DESIRED_STORE': int(store_before) if store_before is not None else -1,
+                'BEFORE_IMDB': int(imdb_current['hidden']) if imdb_current is not None else -1,
+                'DESIRED_IMDB': int(imdb_before) if imdb_before is not None else -1,
                 **ota_restore})
         else:
             device.shell('cmd', 'package', 'set-home-activity', '--user', '0', old_home)
         if device.home() != old_home:
             raise Failure('Restored HOME did not match backup')
         verify_ota(device, ota_before)
+        if imdb_before is not None:
+            imdb_after, _ = device.package(IMDB)
+            if imdb_after['hidden'] != imdb_before:raise Failure('Restored IMDb state does not match backup')
     print('RESTORE=PASS')
 
 

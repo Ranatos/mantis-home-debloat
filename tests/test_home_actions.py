@@ -29,6 +29,7 @@ elif name=='pm':
    s['ota'][target]=args[0]=='hide'
    if target==s.get('reject_ota') and not s.get('rejected_ota'):
     s['rejected_ota']=True;save();raise SystemExit(1)
+  elif target=='com.imdb.livingroom.firetv':s['imdb_hidden']=args[0]=='hide'
   elif target=='com.amazon.firehomestarter':s['hidden']=args[0]=='hide'
   elif target=='com.amazon.venezia':s['store_hidden']=args[0]=='hide'
   elif target=='com.amazon.tv.launcher/.ui.HomeActivity_vNext':s['component']={'default-state':0,'enable':1,'disable':2}[args[0]]
@@ -44,6 +45,7 @@ elif name=='cmd':
  else:raise SystemExit('unexpected command')
 elif name=='dumpsys':
  if args[-1] in s.get('ota',{}):print('    User 0: installed=true hidden='+str(s['ota'][args[-1]]).lower()+' enabled=3')
+ elif args[-1]=='com.imdb.livingroom.firetv':print('    User 0: installed=true hidden='+str(s.get('imdb_hidden',False)).lower()+' enabled=0')
  elif args[-1]=='com.amazon.venezia':print('    User 0: installed=true hidden='+str(s.get('store_hidden',False)).lower()+' enabled=0')
  elif args[-1]=='com.amazon.firehomestarter':print('    User 0: installed=true hidden='+str(s['hidden']).lower()+' enabled=0')
  elif args[-1]=='com.amazon.tv.launcher':
@@ -160,6 +162,21 @@ class HomeActionTests(unittest.TestCase):
         self.assertNotEqual(result.returncode,0)
         state=json.loads(self.state.read_text())
         self.assertFalse(any(state['ota'].values()));self.assertEqual(state['component'],0)
+        self.assertIn('ROOT_ROLLBACK=PASS',result.stdout)
+
+    def test_imdb_hide_restore_and_rollback(self):
+        result=self.run_action(BEFORE_IMDB=0,DESIRED_IMDB=1)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertTrue(json.loads(self.state.read_text())['imdb_hidden'])
+        result=self.run_action(BEFORE_STOCK=2,DESIRED_STOCK=0,BEFORE_HIDDEN=1,DESIRED_HIDDEN=0,
+                               BEFORE_IMDB=1,DESIRED_IMDB=0)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertFalse(json.loads(self.state.read_text())['imdb_hidden'])
+        state=dict(self.initial,reject_target='example.launcher/example.launcher.Home')
+        self.state.write_text(json.dumps(state))
+        result=self.run_action(BEFORE_IMDB=0,DESIRED_IMDB=1)
+        self.assertNotEqual(result.returncode,0)
+        self.assertFalse(json.loads(self.state.read_text())['imdb_hidden'])
         self.assertIn('ROOT_ROLLBACK=PASS',result.stdout)
 
     def test_wrong_firmware_never_changes_packages(self):

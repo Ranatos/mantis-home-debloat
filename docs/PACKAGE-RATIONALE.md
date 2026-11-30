@@ -11,3 +11,7 @@ After verified HOME replacement, Bootfix is automatically installed/configured a
 Debloat journals each attempted mutation before applying it. Failure attempts to restore recorded original states, including an originally default state. Recovery does not indiscriminately enable packages that were already disabled before the operation.
 
 The OTA package hidden states are backed up before HOME deployment. Root-action rollback and `restore-home` restore those states, without changing the packages’ enabled/disabled flags. Legacy HOME backups without OTA fields leave the updater state untouched.
+
+The three shopping packages (`com.amazon.alexashopping`, `com.amazon.shoptv.client`, `com.amazon.shoptv.firetv.client`) are default debloat candidates and are skipped if absent. The preinstalled Fire TV Prime component (`com.amazon.firebat`) is also disabled by debloat. The separate Android TV Prime application (`com.amazon.amazonvideo.livingroom`) is protected, including installations through Aurora; it is not the phone/tablet package (`com.amazon.avod.thirdpartyclient`).
+
+The visible IMDb app (`com.imdb.livingroom.firetv`) is hidden by the HOME root action when present, with per-run state backup, rollback and restoration. Its APK is retained. The separate legacy `com.amazon.imdb.tv.android.app` remains a normal debloat candidate. An old HOME backup without IMDb state leaves it untouched.

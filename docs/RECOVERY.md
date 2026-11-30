@@ -10,7 +10,7 @@ If ADB disappeared during an apply/rollback, reconnect the same authorized devic
 
 ## HOME
 
-`restore-home --backup PATH` previews restoration of the original stock activity/Home-starter states and previous HOME preference. Add `--apply` and the exact `--root-binary` when protected changes must be reverted. The helper restores stock Home activity and Home-starter states, plus Amazon Appstore and the three OTA updaters’ hidden states when recorded in the backup. Existing enabled/disabled flags are not changed. Older backups without OTA fields leave the updater state untouched. It does not remove the full Amazon launcher package, stock Settings or Aurora.
+`restore-home --backup PATH` previews restoration of the original stock activity/Home-starter states and previous HOME preference. Add `--apply` and the exact `--root-binary` when protected changes must be reverted. The helper restores stock Home activity and Home-starter states, plus Amazon Appstore, IMDb and the three OTA updaters’ hidden states when recorded in the backup. Existing enabled/disabled flags are not changed. Older backups without OTA/IMDb fields leave those unrecorded states untouched. It does not remove the full Amazon launcher package, stock Settings or Aurora.
 
 A fresh boot may be required before another temporary-root attempt. The driver will not retry root in the same boot. Do not delete its attempt marker to bypass this restriction. If the original resolver was a chooser instead of an actual HOME activity, select a valid installed launcher using `home`; the script does not invent a previous default.
 

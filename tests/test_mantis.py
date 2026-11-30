@@ -3,11 +3,14 @@ import copy
 import importlib.util
 import io
 import json
+import sys
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 
 spec = importlib.util.spec_from_file_location('mantis', Path(__file__).resolve().parents[1] / 'scripts/mantis.py')
 m = importlib.util.module_from_spec(spec)
@@ -29,7 +32,8 @@ class FakeDevice:
                        'example.bloat.two': {'installed': True, 'hidden': False, 'enabled': 1},
                        m.STOCK: {'installed': True, 'hidden': False, 'enabled': 0},
                        m.STARTER: {'installed': True, 'hidden': True, 'enabled': 0},
-                       m.APPSTORE: {'installed': True, 'hidden': False, 'enabled': 0}}
+                       m.APPSTORE: {'installed': True, 'hidden': False, 'enabled': 0},
+                       m.IMDB: {'installed': True, 'hidden': False, 'enabled': 0}}
         for package in m.OTA_PACKAGES:
             self.states[package] = {'installed': True, 'hidden': False, 'enabled': 0}
         self.calls = []
@@ -75,6 +79,7 @@ class MantisTests(unittest.TestCase):
             for index, package in enumerate(m.OTA_PACKAGES):
                 if 'DESIRED_OTA_'+str(index) in config:
                     device.states[package]['hidden'] = bool(config['DESIRED_OTA_'+str(index)])
+            if config.get('DESIRED_IMDB',-1) != -1:device.states[m.IMDB]['hidden']=bool(config['DESIRED_IMDB'])
             if config['TARGET_HOME'] != '-':device.current_home = config['TARGET_HOME']
             if config.get('DESIRED_STORE',-1) != -1:device.states[m.APPSTORE]['hidden']=bool(config['DESIRED_STORE'])
         self.root = patch.object(m, 'root_home', side_effect=root_action).start()
@@ -170,6 +175,7 @@ class MantisTests(unittest.TestCase):
         def root(device, args, run, config):
             order.append('root');device.current_home = config['TARGET_HOME']
             for package in m.OTA_PACKAGES:device.states[package]['hidden'] = True
+            device.states[m.IMDB]['hidden'] = True
         def bootfix(args, run, apk, aapt):
             self.assertEqual(self.device.current_home, TARGET)
             order.append('bootfix')
@@ -253,6 +259,46 @@ class MantisTests(unittest.TestCase):
     def test_ota_packages_rejected_in_custom_debloat_list(self):
         self.list.write_text(m.OTA_PACKAGES[0]+'\n')
         with self.assertRaises(m.Failure):m.packages(self.list)
+
+    def test_imdb_hidden_and_original_visibility_restored(self):
+        self.args.apply=True
+        self.quiet(m.home,self.device,self.args,IDENTITY)
+        self.assertTrue(self.device.states[m.IMDB]['hidden'])
+        path=next(Path(self.args.output).glob('*/backup.json'))
+        self.assertIs(json.loads(path.read_text())['before']['imdb_hidden'],False)
+        self.args.command='restore-home';self.args.backup=str(path)
+        self.quiet(m.restore,self.device,self.args,IDENTITY)
+        self.assertFalse(self.device.states[m.IMDB]['hidden'])
+
+    def test_legacy_backup_without_imdb_keeps_imdb_state(self):
+        self.args.apply=True
+        self.quiet(m.home,self.device,self.args,IDENTITY)
+        path=next(Path(self.args.output).glob('*/backup.json'))
+        backup=json.loads(path.read_text());backup['before'].pop('imdb_hidden');m.write_json(path,backup)
+        self.args.command='restore-home';self.args.backup=str(path)
+        self.quiet(m.restore,self.device,self.args,IDENTITY)
+        self.assertTrue(self.device.states[m.IMDB]['hidden'])
+        self.assertEqual(self.root.call_args.args[3]['DESIRED_IMDB'],-1)
+
+    def test_absent_imdb_is_skipped(self):
+        self.args.apply=True;self.device.states[m.IMDB]['installed']=False
+        self.quiet(m.home,self.device,self.args,IDENTITY)
+        self.assertEqual(self.root.call_args.args[3]['DESIRED_IMDB'],-1)
+
+    def test_prime_tv_protected_and_shopping_in_default_list(self):
+        packages=m.packages(m.ROOT/'manifests/remove-user0.txt')
+        self.assertIn('com.amazon.firebat',packages)
+        for name in ('com.amazon.alexashopping','com.amazon.shoptv.client','com.amazon.shoptv.firetv.client'):
+            self.assertIn(name,packages)
+        self.assertNotIn('com.amazon.amazonvideo.livingroom',packages)
+        self.list.write_text('com.amazon.amazonvideo.livingroom\n')
+        with self.assertRaises(m.Failure):m.packages(self.list)
+
+    def test_missing_package_dump_returns_absent_state(self):
+        device=m.Device('adb','TEST')
+        with patch.object(device,'shell',return_value='Unable to find package: '+m.IMDB):
+            state,_=device.package(m.IMDB)
+        self.assertFalse(state['installed'])
 
     def test_backup_bound_to_hardware_identity_and_transport(self):
         path = self.path / 'backup.json'

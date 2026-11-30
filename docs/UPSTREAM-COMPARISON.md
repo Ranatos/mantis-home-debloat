@@ -11,6 +11,7 @@ The comparison below describes the original deployment workflow and this fork's 
 - Bounded ADB calls, staged-file readback/hash checks, one root attempt per boot and no automatic exploit retry.
 - Stock Home activity disabling and Home-starter hiding, while retaining the Amazon launcher package and Settings activities.
 - OTA blocking during `home --apply`: `pm hide --user 0` for `com.amazon.tv.forcedotaupdater.v2`, `com.amazon.device.software.ota` and `com.amazon.device.software.ota.override`, with readback, failure rollback and per-run restore states. Debloat cannot change these packages.
+- Hiding the visible IMDb package `com.imdb.livingroom.firetv` during HOME, when present, with recorded-state rollback/restore.
 - Reversible user-0 package disabling, with per-operation backups and rollback of attempted changes.
 
 ## Changed or omitted
@@ -21,9 +22,8 @@ The comparison below describes the original deployment workflow and this fork's 
 | Installs pinned Wolf Launcher 0.1.9; requires Wolf as resolved HOME | Installs no launcher; requires an enabled native HOME launcher. Preserves native Android choice/default, or accepts explicit `--launcher` |
 | Opens Wolf and edits Widgets, launcher/Prime/promotional tiles and duplicate Downloads tiles | No Wolf layout automation or launcher-specific tile manipulation |
 | Installs pinned Aurora 4.8.4; always hides Amazon Appstore | Downloads/verifies latest stable official Aurora before hiding Appstore; `--keep-amazon-appstore` keeps/shows Appstore and skips Aurora installation |
-| Default debloat list has 27 packages, including `com.amazon.android.marketplace` | Same default list except marketplace: 26 packages. Marketplace and Amazon Appstore are protected so the keep-store option remains usable |
-| Additionally disables installed Prime Video/shopping packages: `com.amazon.alexashopping`, `com.amazon.amazonvideo.livingroom`, `com.amazon.shoptv.client`, `com.amazon.shoptv.firetv.client` | This extra list is not applied. Users can supply an explicit custom debloat list |
-| Root stage hides `com.imdb.livingroom.firetv` | This additional IMDb package is not hidden. The separate `com.amazon.imdb.tv.android.app` remains in the normal debloat list |
+| Default debloat list has 27 packages, including `com.amazon.android.marketplace` | Original list except marketplace, plus the three shopping packages: 29 packages. Marketplace and Amazon Appstore are protected so the keep-store option remains usable |
+| Additionally disables installed Prime Video/shopping packages: `com.amazon.alexashopping`, `com.amazon.amazonvideo.livingroom`, `com.amazon.shoptv.client`, `com.amazon.shoptv.firetv.client` | The three shopping packages are included in debloat; Android TV Prime (`com.amazon.amazonvideo.livingroom`) is protected and retained. The preinstalled Fire TV Prime component (`com.amazon.firebat`) remains a debloat candidate |
 | Explicit baseline preservation checks for TiviMate, WireGuard, Sweet TV, Wolf and Aurora | No launcher-specific preserved-app checks. These user apps are not in the default debloat list; Aurora and the selected launcher's availability have dedicated checks |
 | Full preflight package audit with inventories/checksums; requires every package in the protected-core list to be enabled | Smaller `audit` and operation-specific backups. The protected-core list blocks debloat targets; there is no equivalent all-core-enabled preflight. Root checks stock launcher, Settings and Bluetooth package availability |
 | Settings GUI navigation/focus tests before deployment and again after reboot | Omitted. Only explicit `--launcher` opens/checks that launcher; default native-choice mode does not navigate its UI |
@@ -34,6 +34,6 @@ The comparison below describes the original deployment workflow and this fork's 
 
 ## Restore boundaries
 
-Restores return the states recorded immediately before a particular run; they are not firmware images or factory-reset recovery. HOME, debloat and Bootfix settings have separate backups. Installed Aurora/Bootfix APKs remain installed. Old HOME backups without OTA state do not guess prior updater states. No workflow automatically converts an Android chooser into an invented previous default.
+Restores return the states recorded immediately before a particular run; they are not firmware images or factory-reset recovery. HOME, debloat and Bootfix settings have separate backups. Installed Aurora/Bootfix APKs remain installed. Old HOME backups without OTA/IMDb state leave those unrecorded package states untouched. No workflow automatically converts an Android chooser into an invented previous default.
 
 The original's video status was also a manual check: ADB focus alone cannot prove working video playback. Removing GUI automation does not turn playback into an automated test in this fork.

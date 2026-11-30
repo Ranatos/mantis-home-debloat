@@ -52,3 +52,4 @@ com.amazon.venezia
 com.amazon.tv.forcedotaupdater.v2
 com.amazon.device.software.ota
 com.amazon.device.software.ota.override
+com.amazon.amazonvideo.livingroom

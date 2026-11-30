@@ -9,13 +9,13 @@ Based on [Delitants/firetv-mantis-standalone](https://github.com/Delitants/firet
 | Command | Action | Root |
 | --- | --- | --- |
 | `audit` | Shows device identity, installed HOME activities and the current default | No |
-| `home` | Disables Amazon's Home activity, hides Home-starter and the three OTA updaters, handles the Appstore choice below, then installs/configures Bootfix | Temporary root on every applied run |
+| `home` | Disables Amazon's Home activity, hides Home-starter, the three OTA updaters and the visible IMDb app if present, handles the Appstore choice below, then installs/configures Bootfix | Temporary root on every applied run |
 | `debloat` | Disables selected packages for user 0; keeps their APKs and app data | No |
 | `restore-home` / `restore-debloat` | Restores the states recorded before that particular operation | HOME restoration needs root if protected states must change |
 
 By default, `home` installs the **latest stable official Aurora Store** before hiding Amazon Appstore. The download's package, publisher signature and Android 7 compatibility are checked before root. Add **`--keep-amazon-appstore`** to keep/show Amazon Appstore and skip Aurora installation. An existing Aurora installation is not removed.
 
-The HOME root action also blocks Fire OS OTA updates by hiding `com.amazon.tv.forcedotaupdater.v2`, `com.amazon.device.software.ota` and `com.amazon.device.software.ota.override` for user 0. Their previous hidden states are backed up and restored by `restore-home`; their enabled/disabled states and APKs are retained. The Amazon launcher package stays installed so its Settings activities remain available. No system image is flashed, no permanent `su` is installed, and no launcher-specific layout is configured. Press Home to use Android's native launcher choice: a chooser appears when there is no existing default and multiple eligible launchers. The script preserves existing defaults unless you explicitly supply `--launcher`.
+The HOME root action also blocks Fire OS OTA updates by hiding `com.amazon.tv.forcedotaupdater.v2`, `com.amazon.device.software.ota` and `com.amazon.device.software.ota.override` for user 0. It also hides `com.imdb.livingroom.firetv` when installed. Previous hidden states are backed up and restored by `restore-home`; their enabled/disabled states and APKs are retained. The Amazon launcher package stays installed so its Settings activities remain available. No system image is flashed, no permanent `su` is installed, and no launcher-specific layout is configured. Press Home to use Android's native launcher choice: a chooser appears when there is no existing default and multiple eligible launchers. The script preserves existing defaults unless you explicitly supply `--launcher`.
 
 **Preview is the default. Only `--apply` changes the device.** `audit` is always read-only. Debloat does not replace HOME or hide the Appstore; its [package list](manifests/remove-user0.txt) protects the launcher, Settings, Appstore and marketplace services.
 
@@ -121,6 +121,8 @@ python3 scripts/mantis.py --serial USB_SERIAL debloat \
   --apply
 ```
 
+The default list disables the preinstalled Fire TV Prime component (`com.amazon.firebat`) and the three shopping packages (`com.amazon.alexashopping`, `com.amazon.shoptv.client`, `com.amazon.shoptv.firetv.client`) when present. The separate Android TV Prime app (`com.amazon.amazonvideo.livingroom`, including Aurora installs) is protected and kept.
+
 Review the preview first. Use `--packages /path/to/packages.txt` for a custom list (one package per line, `#` comments allowed). Debloat can affect app behavior. Failed operations attempt to roll back their recorded changes and report incomplete recovery.
 
 ## Restore and backups
@@ -138,7 +140,7 @@ python3 scripts/mantis.py --serial USB_SERIAL restore-home \
 
 These also preview first; add `--apply` to restore. **Only one root attempt is allowed per boot. Reboot before another attempt if root already ran or failed in that boot.** No automatic exploit retry or reboot is performed.
 
-HOME restoration includes the recorded Amazon Appstore and OTA-updater visibility in new backups. Older backups without OTA fields leave the update state untouched. Installed Aurora/Bootfix APKs remain installed. Bootfix settings have their own nested backup and [restore command](bootfix/README.md). A backup cannot reconstruct a chooser preference when no HOME was resolved before the change. See [recovery details](docs/RECOVERY.md).
+HOME restoration includes the recorded Amazon Appstore, IMDb and OTA-updater visibility in new backups. Older backups without OTA/IMDb fields leave those unrecorded states untouched. Installed Aurora/Bootfix APKs remain installed. Bootfix settings have their own nested backup and [restore command](bootfix/README.md). A backup cannot reconstruct a chooser preference when no HOME was resolved before the change. See [recovery details](docs/RECOVERY.md).
 
 To save user-app APKs before a manual factory reset:
 
@@ -153,7 +155,7 @@ Restore previews first; add `--apply` to reinstall after resetting. Keep the who
 
 ## Differences from the original
 
-See [the functional comparison](docs/UPSTREAM-COMPARISON.md) for all retained, changed and omitted deployment steps. In particular, Wolf setup and GUI checks, automatic reboot/post-reboot checks, the optional Prime/shopping removal list and IMDb hiding are omitted. OTA blocking is retained in `home`, separately from debloat.
+See [the functional comparison](docs/UPSTREAM-COMPARISON.md) for all retained, changed and omitted deployment steps. In particular, Wolf setup and GUI checks, automatic reboot/post-reboot checks, the optional Android TV Prime removal is omitted. Shopping packages are included in debloat; visible IMDb hiding is retained in HOME. OTA blocking is retained in `home`, separately from debloat.
 
 ## Credits and license
 
