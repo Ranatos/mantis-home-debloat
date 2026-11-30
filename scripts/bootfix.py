@@ -99,13 +99,33 @@ def verify_services(device, expected, backup, path):
         time.sleep(0.25)
 
 
-def restore_settings(device, values):
-    for key in KEYS:
+def restore_settings(device, values, keys=KEYS):
+    for key in keys:
         if values[key] == 'null':device.shell('settings', '--user', '0', 'delete', 'secure', key)
         else:device.shell('settings', '--user', '0', 'put', 'secure', key, values[key])
         actual = device.shell('settings', '--user', '0', 'get', 'secure', key)
         matches = service_set(actual) == service_set(values[key]) if key == 'enabled_accessibility_services' else actual == values[key]
         if not matches:raise mantis.Failure('Restore readback failed: ' + key)
+
+
+def verify_boot_signal(device, backup, path):
+    package = device.shell('dumpsys', 'package', PACKAGE)
+    if not re.search(re.escape(PERMISSION) + r': granted=true', package):
+        raise mantis.Failure('Bootfix WRITE_SECURE_SETTINGS permission readback failed')
+    if not re.search(r'com\.mantis\.bootfix/(?:com\.mantis\.bootfix)?\.BootReceiver\b', package) or 'android.intent.action.BOOT_COMPLETED' not in package:
+        raise mantis.Failure('Bootfix boot receiver is missing; automatic boot signaling cannot be verified')
+    opened = device.shell('am', 'start', '-W', '-n', PACKAGE+'/.SignalActivity')
+    if 'Error:' in opened or 'Exception' in opened:
+        raise mantis.Failure('Bootfix signal activity could not be opened')
+    deadline = time.monotonic() + READBACK_TIMEOUT
+    while True:
+        actual = device.shell('settings', '--user', '0', 'get', 'secure', 'bootanim.real_home_ready')
+        backup['boot_signal'] = {'receiver_registered': True, 'permission_granted': True, 'home_ready': actual}
+        mantis.write_json(path, backup)
+        if actual == '1':return
+        if time.monotonic() >= deadline:
+            raise mantis.Failure('Bootfix Home-ready signal readback failed')
+        time.sleep(0.25)
 
 
 def main(argv=None):
@@ -131,7 +151,7 @@ def main(argv=None):
             raise mantis.Failure('APK package must be com.mantis.bootfix')
         values = {key:device.shell('settings', '--user', '0', 'get', 'secure', key) for key in KEYS}
         merged = merge_services(values['enabled_accessibility_services'])
-        print('PLAN: install supplied Bootfix APK; grant WRITE_SECURE_SETTINGS; enable BootService while preserving existing services.')
+        print('PLAN: install Bootfix; grant WRITE_SECURE_SETTINGS; use launcher-window detection or upstream boot-receiver fallback.')
         if not args.apply:return 0
         run, backup = mantis.new_backup(args.output, 'bootfix', identity, args.serial)
         permission = device.shell('dumpsys', 'package', PACKAGE)
@@ -144,10 +164,16 @@ def main(argv=None):
             device.shell('pm', 'grant', PACKAGE, PERMISSION)
             device.shell('settings', '--user', '0', 'put', 'secure', 'enabled_accessibility_services', merged)
             device.shell('settings', '--user', '0', 'put', 'secure', 'accessibility_enabled', '1')
-            opened = device.shell('am', 'start', '-W', '-n', PACKAGE+'/.SignalActivity')
-            if 'Error:' in opened or 'Exception' in opened:
-                raise mantis.Failure('Bootfix signal activity could not be opened')
-            verify_services(device, merged, backup, run/'backup.json')
+            try:
+                verify_services(device, merged, backup, run/'backup.json')
+                backup['mode'] = 'launcher-window'
+            except mantis.Failure as error:
+                # The pinned upstream APK signals directly from BootReceiver; newer source uses an alarm.
+                # Do not leave accessibility enabled without the requested service.
+                restore_settings(device, values, ('enabled_accessibility_services', 'accessibility_enabled'))
+                backup.update(mode='boot-receiver', accessibility_error=str(error))
+                print('BOOTFIX_ACCESSIBILITY=UNAVAILABLE; using upstream boot receiver')
+            verify_boot_signal(device, backup, run/'backup.json')
             backup['status'] = 'complete'
         except (mantis.Failure, subprocess.SubprocessError):
             backup['status'] = 'failed'
@@ -158,7 +184,7 @@ def main(argv=None):
             finally:mantis.write_json(run/'backup.json', backup)
             raise
         mantis.write_json(run/'backup.json', backup)
-        print('BOOTFIX=PASS backup='+str(run/'backup.json'))
+        print('BOOTFIX=PASS mode='+backup['mode']+' backup='+str(run/'backup.json'))
         return 0
     except (mantis.Failure, OSError, ValueError, subprocess.SubprocessError) as error:
         print('FAILED: '+str(error), file=sys.stderr);return 1

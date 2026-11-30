@@ -6,11 +6,11 @@ Upstream currently declares **no license**. The submodule references its origina
 
 ## What it does
 
-Replacing Amazon HOME can leave the boot animation waiting for `bootanim.real_home_ready`. Bootfix observes the resolved HOME launcher's window through an accessibility service and writes that secure setting. A boot receiver schedules a five-second fallback alarm. It does not change your launcher, debloat packages or provide root.
+Replacing Amazon HOME can leave the boot animation waiting for `bootanim.real_home_ready`. The pinned upstream **APK** handles boot broadcasts in `BootReceiver` and writes the readiness signal directly. This works independently of its accessibility service.
 
-The pinned upstream code falls back to Projectivy's package name when no HOME can be resolved. This is upstream behavior, not a launcher requirement imposed by these scripts; select your normal default launcher for reliable window detection. The alarm is an additional fallback. Exact boot duration is device dependent.
+The source files at the pinned repository revision are newer than its committed APK: they wait for the resolved launcher's window and include a five-second alarm fallback. Building from these sources produces that newer implementation, not a byte-identical copy of the committed APK. The source falls back to Projectivy's package name when no HOME can be resolved; its alarm is an additional path.
 
-`WRITE_SECURE_SETTINGS` permits the readiness signal. Boot broadcasts start its boot handling; the accessibility service receives window-state events, with window-content retrieval disabled. Existing accessibility services are preserved when enabling Bootfix.
+`WRITE_SECURE_SETTINGS` permits the readiness signal. The installer attempts accessibility setup for early window handling. If Fire OS does not retain the service, it restores the previous accessibility settings and explicitly selects `mode=boot-receiver`. It verifies the registered boot receiver, granted permission and Home-ready signal before reporting success. Actual boot timing still needs a reboot test. The APK/source and root implementation are not modified by this installer choice.
 
 ## Build locally
 
@@ -28,7 +28,7 @@ Output: ignored `private-build/bootfix/bootfix.apk`. The source is unchanged fro
 
 ## Automatic installation after HOME replacement
 
-`mantis.py home --apply` checks the APK and `aapt` before root. After the HOME replacement succeeds it installs the APK, grants WRITE_SECURE_SETTINGS and enables BootService while retaining existing accessibility services. No separate Bootfix command is needed.
+`mantis.py home --apply` checks the APK and `aapt` before root. After the HOME replacement succeeds it installs the APK, grants WRITE_SECURE_SETTINGS and configures window handling or the built-in boot-receiver path while retaining existing accessibility services. No separate Bootfix command is needed.
 
 The default APK is taken from `upstream/bootfix.apk`, or downloaded directly from upstream commit `c6c0e097d5981cee322876b6d254a906345a2823` if the submodule is missing. Its SHA-256 is `b28d426a01784dc6b72cc94fa53e06a0b208ded617a17d5137763d8e288a711e`. The APK is referenced/downloaded from upstream, not bundled into the parent repository. `home --bootfix-apk PATH` selects a trusted custom build. Use `home --aapt PATH` if `aapt` is not on PATH or under the configured Android SDK.
 
@@ -45,7 +45,7 @@ python3 scripts/bootfix.py --serial ADB_SERIAL \
 # Add --apply --output "$PWD/private-backups" to install and configure.
 ```
 
-This grants the secure-settings permission, merges BootService into the enabled accessibility services, enables accessibility, and opens its signal activity once. It does not use temporary root or reboot. An existing installation with a different signing certificate is left intact: Android rejects the update instead of the script uninstalling it.
+This grants the secure-settings permission and attempts to enable BootService. If service activation is not retained, the previous accessibility settings are restored and the existing boot receiver is used instead. It opens the signal activity once and verifies the Home-ready value. Success reports the selected mode explicitly. It does not use temporary root or reboot. An existing installation with a different signing certificate is left intact: Android rejects the update instead of the script uninstalling it.
 
 Restore the recorded secure settings and revoke the granted permission if it was not previously granted:
 

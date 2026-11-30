@@ -22,6 +22,8 @@ class FakeDevice:
         self.fail = False
         self.normalize = False
         self.drop_service = False
+        self.missing_receiver = False
+        self.signal_fails = False
     def identity(self):return dict(mantis.EXPECTED, **{'ro.serialno':'TEST'})
     def run(self, *args, **kwargs):
         self.calls.append(args)
@@ -29,7 +31,12 @@ class FakeDevice:
         return 'Success'
     def shell(self, *args):
         self.calls.append(args)
-        if args[:2]==('dumpsys','package'):return ''
+        if args[:2]==('dumpsys','package'):
+            receiver='' if self.missing_receiver else 'com.mantis.bootfix/.BootReceiver android.intent.action.BOOT_COMPLETED'
+            return receiver+'\nandroid.permission.WRITE_SECURE_SETTINGS: granted=true'
+        if args[:3]==('am','start','-W'):
+            self.values['bootanim.real_home_ready']='0' if self.signal_fails else '1'
+            return 'Starting: Intent'
         if args[0]=='settings':
             command=args[3];key=args[5]
             if command=='get':return self.values[key]
@@ -92,14 +99,27 @@ class BootfixTests(unittest.TestCase):
         self.assertEqual(bootfix.service_set(self.device.values['enabled_accessibility_services']),
                          bootfix.service_set('example.reader/.Service:'+bootfix.SERVICE))
 
-    def test_actual_missing_service_fails_and_saves_diagnostics(self):
+    def test_missing_service_uses_upstream_fallback_and_restores_accessibility(self):
         self.device.drop_service=True
-        self.assertEqual(self.invoke(True),1)
+        self.assertEqual(self.invoke(True),0)
         import json
         data=json.loads(next((self.path/'backups').glob('*/backup.json')).read_text())
         self.assertEqual(data['readback']['actual_services'],'example.reader/.Service')
         self.assertIn(bootfix.SERVICE,data['readback']['expected_services'])
-        self.assertEqual(data['status'],'settings-rolled-back')
+        self.assertEqual(data['status'],'complete')
+        self.assertEqual(data['mode'],'boot-receiver')
+        self.assertEqual(self.device.values['enabled_accessibility_services'],self.original['enabled_accessibility_services'])
+        self.assertEqual(self.device.values['accessibility_enabled'],self.original['accessibility_enabled'])
+        self.assertEqual(data['boot_signal']['home_ready'],'1')
+
+    def test_fallback_cannot_succeed_without_registered_boot_receiver(self):
+        self.device.drop_service=True;self.device.missing_receiver=True
+        self.assertEqual(self.invoke(True),1)
+        self.assertEqual(self.device.values,self.original)
+
+    def test_failed_boot_signal_is_not_reported_as_success(self):
+        self.device.signal_fails=True
+        self.assertEqual(self.invoke(True),1)
         self.assertEqual(self.device.values,self.original)
 
     def test_rejected_install_restores_settings_and_never_uninstalls(self):
