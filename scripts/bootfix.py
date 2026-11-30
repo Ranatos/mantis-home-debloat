@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 import mantis
+import host_tools
 
 PACKAGE = 'com.mantis.bootfix'
 SERVICE = PACKAGE + '/.BootService'
@@ -25,18 +26,7 @@ UPSTREAM_APK_URL = f'https://raw.githubusercontent.com/srbh-Testing/mantis-bootf
 
 
 def find_aapt(value=None):
-    if value:
-        candidate = shutil.which(str(value))
-        if candidate:return str(Path(candidate).resolve())
-        if Path(value).is_file() and os.access(value, os.X_OK):return str(Path(value).resolve())
-        raise ValueError('aapt unavailable: ' + str(value))
-    candidate = shutil.which('aapt')
-    if candidate:return str(Path(candidate).resolve())
-    for name in ('ANDROID_HOME', 'ANDROID_SDK_ROOT'):
-        if os.environ.get(name):
-            candidate = Path(os.environ[name]) / 'build-tools/35.0.0/aapt'
-            if candidate.is_file() and os.access(candidate, os.X_OK):return str(candidate.resolve())
-    raise ValueError('aapt is required before HOME deployment; use --aapt PATH or set ANDROID_HOME')
+    return host_tools.find('aapt', value)
 
 
 def prepare_apk(value=None, aapt=None):
@@ -130,14 +120,15 @@ def verify_boot_signal(device, backup, path):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--adb', default='adb');p.add_argument('--serial', required=True)
+    p.add_argument('--adb', default=host_tools.adb_default());p.add_argument('--serial', required=True)
     p.add_argument('--apply', action='store_true');p.add_argument('--output')
     action = p.add_mutually_exclusive_group(required=True)
     action.add_argument('--apk', type=Path);action.add_argument('--restore', type=Path)
-    p.add_argument('--aapt', default='aapt', help='SDK build-tools aapt; checks APK identity before install')
+    p.add_argument('--aapt', help='SDK build-tools aapt; checks APK identity before install')
     args = p.parse_args(argv)
     try:
         if args.apply and args.apk and not args.output:raise mantis.Failure('--output is required')
+        if args.apk:args.aapt = find_aapt(args.aapt)
         device = mantis.Device(args.adb, args.serial);identity = device.identity()
         if args.restore:
             path, backup = mantis.read_backup(args.restore, 'bootfix', identity, args.serial)

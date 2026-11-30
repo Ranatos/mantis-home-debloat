@@ -16,6 +16,7 @@ class MacHostTests(unittest.TestCase):
         self.root = Path(self.temp.name).resolve()
         scripts = self.root / 'scripts'
         scripts.mkdir()
+        (scripts / 'setup-macos-sdk.py').write_text('print("DEPLOY_TOOLS=PASS (fixture)")\n')
         self.script = scripts / 'setup-macos-host.sh'
         shutil.copy2(ROOT / 'scripts/setup-macos-host.sh', self.script)
         self.bin = self.root / 'bin'

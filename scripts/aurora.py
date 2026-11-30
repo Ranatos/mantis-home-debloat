@@ -1,5 +1,6 @@
 """Resolve the newest official stable Aurora APK; verify compatibility and publisher, not a fixed version."""
 import hashlib
+import host_tools
 import json
 import os
 from pathlib import Path
@@ -14,17 +15,7 @@ PACKAGE='com.aurora.store'
 
 
 def signer_tool(value=None):
-    if value:
-        found=shutil.which(str(value))
-        if found:return str(Path(found).resolve())
-        raise ValueError('apksigner not found: '+str(value))
-    found=shutil.which('apksigner')
-    if found:return found
-    for name in ('ANDROID_HOME','ANDROID_SDK_ROOT'):
-        if os.environ.get(name):
-            candidate=Path(os.environ[name])/'build-tools/35.0.0/apksigner'
-            if candidate.is_file():return str(candidate.resolve())
-    raise ValueError('apksigner is required for Aurora publisher verification; supply --apksigner PATH')
+    return host_tools.find('apksigner', value)
 
 
 def release_asset(release):

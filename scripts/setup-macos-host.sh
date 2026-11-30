@@ -24,7 +24,7 @@ valid_ndk() {
 if [ "${1:-}" = --help ] || [ "${1:-}" = -h ]; then
   printf '%s\n' 'usage: scripts/setup-macos-host.sh' \
     'Uses/downloads pinned Android NDK r30, then optionally builds patched GhostLock on macOS (Intel or Apple Silicon).' \
-    'Requires Xcode Command Line Tools and Python 3.9+. It never runs deployment or installs Homebrew packages.' \
+    'Prepares adb/aapt/apksigner; requires Xcode Command Line Tools, Python 3.9+ and JDK 17+. Never runs deployment.' \
     'MANTIS_NDK_DIR selects an existing NDK; MANTIS_GHOSTLOCK_DIR selects a clean pinned source checkout.'
   exit 0
 fi
@@ -36,6 +36,7 @@ for tool in git curl make patch python3 shasum tar hdiutil ditto; do
   command -v "$tool" >/dev/null 2>&1 || fail "HOST_TOOL_MISSING: $tool"
 done
 python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3,9) else 1)' || fail 'Python 3.9+ is required'
+python3 "$ROOT/scripts/setup-macos-sdk.py"
 printf '%s\n' 'HOST_TOOLS=PASS'
 umask 077
 cache_root=${XDG_CACHE_HOME:-$HOME/Library/Caches}/firetv-mantis-standalone

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Launcher-neutral Mantis package debloat and independent HOME setup."""
 import argparse
+import host_tools
 import hashlib
 import json
 import os
@@ -382,7 +383,7 @@ def restore(device, args, identity):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--adb', default='adb')
+    parser.add_argument('--adb', default=host_tools.adb_default())
     parser.add_argument('--serial', required=True, help='Explicit authorized ADB identifier: USB serial or IP:port')
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('audit', help='Read-only device/launcher inventory')

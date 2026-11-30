@@ -59,7 +59,7 @@ class BootfixTests(unittest.TestCase):
     def invoke(self, apply=False):
         argv=['--serial','TEST','--apk',str(self.apk),'--output',str(self.path/'backups')]
         if apply:argv+=['--apply']
-        with patch.object(mantis,'Device',return_value=self.device), patch.object(bootfix.subprocess,'check_output',return_value="package: name='com.mantis.bootfix' versionCode='2'"), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        with patch.object(bootfix,'find_aapt',return_value='aapt'), patch.object(mantis,'Device',return_value=self.device), patch.object(bootfix.subprocess,'check_output',return_value="package: name='com.mantis.bootfix' versionCode='2'"), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             return bootfix.main(argv)
     def test_pinned_download_is_checked_before_cache_is_written(self):
         payload=b'upstream-test-apk'

@@ -48,14 +48,14 @@ python3 scripts/mantis.py --serial USB_SERIAL audit
 Build the patched GhostLock binary once using the helper for your computer:
 
 ```sh
-# macOS: Xcode Command Line Tools and Python 3.9+ must be installed.
+# macOS: Xcode Command Line Tools, Python 3.9+ and JDK 17+ must be installed.
 sh scripts/setup-macos-host.sh
 
 # Ubuntu/Debian x86_64:
 sh scripts/setup-linux-host.sh
 ```
 
-Both helpers ask before downloading the pinned NDK and building the pinned/patched source. Linux also offers to install missing host tools. The macOS helper does not install Homebrew packages; deployment tools (`adb`, `aapt`, `apksigner`) must be available separately. Output: `private-build/ghostlock_root`. No compiled root binary is published here. See [GhostLock build details](exploit/README.md).
+Both helpers ask before downloading the pinned NDK and building the pinned/patched source. Linux also offers to install missing host tools. The macOS helper also prepares `adb`, `aapt` and `apksigner`: it reuses installed tools or offers to install Google SDK platform-tools/build-tools 35.0.0. SDK license prompts remain interactive. Their paths are saved privately, so subsequent Python commands need no extra tool-path flags or shell-profile changes. It does not install Homebrew packages. Output: `private-build/ghostlock_root`. No compiled root binary is published here. See [GhostLock build details](exploit/README.md).
 
 ### 2. Replace Amazon Home
 

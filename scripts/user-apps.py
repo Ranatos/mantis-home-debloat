@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Back up user APKs (including splits), or reinstall a verified backup. No app data or reset."""
 import argparse
+import host_tools
 import hashlib
 import json
 import os
@@ -99,12 +100,17 @@ def restore(args):
 def main():
     os.umask(0o077)
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--adb',default='adb');p.add_argument('--serial',required=True)
+    p.add_argument('--adb',default=host_tools.adb_default());p.add_argument('--serial',required=True)
     sub=p.add_subparsers(dest='command',required=True)
     b=sub.add_parser('backup');b.add_argument('--output');b.add_argument('--aapt');b.add_argument('--apksigner')
     r=sub.add_parser('restore');r.add_argument('--manifest');r.add_argument('--apply',action='store_true')
     args=p.parse_args()
-    try:return backup(args) if args.command=='backup' else restore(args)
+    try:
+        if args.command=='backup':
+            args.aapt=host_tools.find('aapt',args.aapt)
+            args.apksigner=host_tools.find('apksigner',args.apksigner)
+            return backup(args)
+        return restore(args)
     except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as error:
         print('FAILED: '+str(error),file=sys.stderr);return 1
 
