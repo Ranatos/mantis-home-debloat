@@ -233,79 +233,50 @@ def debloat(device, args, identity):
 
 def root_home(device, args, run, config):
     if not args.root_binary:
-        raise Failure('This HOME change needs --root-binary FILE (temporary root)')
-    binary = Path(args.root_binary).resolve()
-    profile = Path(args.root_profile).resolve()
-    subprocess.run([sys.executable, str(ROOT / 'scripts/check-root-binary.py'), str(binary)], check=True)
-    if hashlib.sha256(profile.read_bytes()).hexdigest() != PROFILE_SHA256:
-        raise Failure('Root profile does not match the exact tested Mantis build')
-    rows = subprocess.check_output([args.adb, 'devices', '-l'], text=True).splitlines()
-    matches = [row for row in rows if row.split() and row.split()[0] == args.serial]
-    if len(matches) != 1 or len(matches[0].split()) < 2 or matches[0].split()[1] != 'device':
-        raise Failure('The root step requires exactly one authorized ADB device matching --serial')
-    boot_id = device.shell('cat', '/proc/sys/kernel/random/boot_id')
-    if not re.fullmatch(r'[a-f0-9-]{36}', boot_id):
-        raise Failure('Cannot determine the current boot ID')
-    marker = '/data/local/tmp/mantis-home-attempt-' + boot_id
-    if device.shell('sh', '-c', f'if [ -e {marker} ]; then echo tried; fi'):
-        raise Failure('A HOME root attempt already ran this boot. Reboot before another attempt.')
-    remote = '/data/local/tmp/mantis-home-' + secrets.token_hex(8)
-    device.shell('mkdir', remote)
-    device.shell('chmod', '755', remote)
-    cfg = run / 'home.conf'
-    cfg.write_text(''.join(key + '=' + shlex.quote(str(value)) + '\n' for key, value in config.items()))
-    files = {binary: 'ghostlock_root', profile: 'mantis.conf', ROOT / 'scripts/device-home-actions.sh': 'device-home-actions.sh', cfg: 'home.conf'}
-    for local, name in files.items():
-        device.run('push', str(local), remote + '/' + name, timeout=180)
-        copy = run / ('readback-' + name)
-        device.run('pull', remote + '/' + name, str(copy), timeout=180)
-        if hashlib.sha256(local.read_bytes()).digest() != hashlib.sha256(copy.read_bytes()).digest():
-            raise Failure('Staged file readback mismatch: ' + name)
-        copy.unlink()
-    device.shell('chmod', '700', remote + '/ghostlock_root')
-    # GhostLock changes UID before sh reads the shell-owned action and config.
-    # Keep them readable across that transition, and writable only by their owner.
-    device.shell('chmod', '755', remote + '/device-home-actions.sh')
-    device.shell('chmod', '644', remote + '/home.conf', remote + '/mantis.conf')
-    permissions = device.shell('ls', '-ldnZ', remote, remote + '/device-home-actions.sh', remote + '/home.conf')
-    (run / 'staging-permissions.log').write_text(permissions + '\n')
-    checked = device.shell(remote + '/ghostlock_root', '--profile', remote + '/mantis.conf', '--check-profile')
-    if 'target=mantis-NS6711-5908-0011644900484' not in checked or 'verification=live-root-verified-exact-build' not in checked:
-        raise Failure('Live root profile check failed')
-    device.shell('touch', marker)
-    command = f'cd {remote} && nohup ./ghostlock_root --profile ./mantis.conf --tries 1 --exec ./device-home-actions.sh >root.log 2>&1 </dev/null &'
+        raise Failure('This HOME change needs --root-binary FILE')
+    network = getattr(args, 'network_serial', None)
+    if not network:
+        raise Failure('--network-serial IP:5555 is required alongside USB --serial for root')
+    # Parameterize the HOME-only payload; all transport/staging remains in the shell runner.
+    action = run / 'device-root-actions.sh'
+    parameters = ''.join(key + '=' + shlex.quote(str(value)) + '\n' for key, value in config.items())
+    body = (ROOT / 'scripts/device-home-actions.sh').read_text().split('\n', 1)[1]
+    action.write_text('#!/system/bin/sh\n' + parameters + body)
+    action.chmod(0o700)
+    subprocess.run(['sh', str(ROOT / 'scripts/run-home-root.sh'),
+                    '--adb', args.adb, '--serial', args.serial, '--network-serial', network,
+                    '--root-binary', str(Path(args.root_binary).resolve()),
+                    '--root-profile', str(Path(args.root_profile).resolve()),
+                    '--action-script', str(action.resolve()), '--run-dir', str(run.resolve())], check=True)
+
+
+def root_test(device, args, identity):
+    _, stock = device.package(STOCK)
+    starter, _ = device.package(STARTER)
+    before = {'stock_component': activity_state(stock), 'starter_hidden': starter['hidden'], 'home': device.home()}
+    print('ROOT TEST: preserve current HOME states; no debloat or app installation.')
+    if not args.apply:
+        print('PLAN ONLY. Root test requires USB, network ADB and --apply --output DIRECTORY.')
+        return
+    run, backup = new_backup(args.output, 'root-test', identity, args.serial)
+    backup['before'] = before
+    write_json(run / 'backup.json', backup)
     try:
-        device.run('shell', command, timeout=20)
-    except subprocess.TimeoutExpired:
-        pass  # nohup can keep the ADB transport open; inspect the device log, never relaunch.
-    deadline = time.monotonic() + 300
-    log = ''
-    root_reported = False
-    while time.monotonic() < deadline:
-        try:
-            log = device.shell('cat', remote + '/root.log', timeout=10)
-            (run / 'root.log').write_text(log)
-        except (Failure, subprocess.TimeoutExpired):
-            time.sleep(2)
-            continue
-        if '[ROOT] uid=0 exec-only SELinux=Enforcing' in log and not root_reported:
-            print('GHOSTLOCK_ROOT=PASS; waiting for HOME action', flush=True)
-            root_reported = True
-        if 'ROOT_HOME=FAIL' in log or 'holding reclaim' in log or 'preloaded read slot failed' in log:
-            break
-        if '[exec] ./device-home-actions.sh exited status=0' in log:
-            if 'ROOT_HOME=PASS' not in log:
-                break
-            if device.shell('id', '-u') != '2000' or device.shell('getenforce') != 'Enforcing':
-                raise Failure('Unexpected privilege/SELinux state after the root action')
-            print('ROOT_HOME=PASS; temporary root only; device was not rebooted.')
-            return
-        if '[exec] ./device-home-actions.sh exited status=' in log:
-            break
-        time.sleep(2)
-    if root_reported:
-        raise Failure('GhostLock obtained root, but the HOME action did not succeed. Inspect backup/root.log; reboot before another attempt.')
-    raise Failure('GhostLock did not report root success. Inspect backup/root.log; reboot before another attempt.')
+        root_home(device, args, run, {'TARGET_HOME': '-', 'OLD_HOME': before['home'] or '-',
+            'BEFORE_STOCK': before['stock_component'], 'BEFORE_HIDDEN': int(before['starter_hidden']),
+            'DESIRED_STOCK': before['stock_component'], 'DESIRED_HIDDEN': int(before['starter_hidden'])})
+        _, stock = device.package(STOCK)
+        starter, _ = device.package(STARTER)
+        after = {'stock_component': activity_state(stock), 'starter_hidden': starter['hidden'], 'home': device.home()}
+        if after != before:
+            raise Failure('HOME state differs after root test')
+        backup.update(status='complete', after=after)
+    except (Failure, subprocess.SubprocessError):
+        backup['status'] = 'failed-inspect-root-log'
+        raise
+    finally:
+        write_json(run / 'backup.json', backup)
+    print('ROOT_TEST=PASS backup=' + str(run / 'backup.json'))
 
 
 def home(device, args, identity):
@@ -404,15 +375,18 @@ def main(argv=None):
     h.add_argument('--output')
     rd = commands.add_parser('restore-debloat');rd.add_argument('--backup', required=True)
     rh = commands.add_parser('restore-home');rh.add_argument('--backup', required=True)
-    for p in (d, h, rd, rh):
+    rt = commands.add_parser('root-test', help='Test USB root path without changing HOME or debloating')
+    rt.add_argument('--output')
+    for p in (d, h, rd, rh, rt):
         p.add_argument('--apply', action='store_true', help='Actually change the device; default is preview')
-    for p in (h, rh):
+    for p in (h, rh, rt):
+        p.add_argument('--network-serial', help='Additional authorized network ADB connection to the same USB device')
         p.add_argument('--root-binary')
         p.add_argument('--root-profile', default=str(ROOT / 'exploit/profiles/mantis-NS6711-5908.conf'))
     args = parser.parse_args(argv)
     try:
         if getattr(args, 'apply', False):
-            if args.command in ('home', 'debloat') and not args.output:
+            if args.command in ('home', 'debloat', 'root-test') and not args.output:
                 raise Failure('--output DIRECTORY is required with --apply')
         device = Device(args.adb, args.serial)
         identity = device.identity()
@@ -422,6 +396,7 @@ def main(argv=None):
             print('Current HOME:', device.home())
         elif args.command == 'debloat':debloat(device, args, identity)
         elif args.command == 'home':home(device, args, identity)
+        elif args.command == 'root-test':root_test(device, args, identity)
         else:restore(device, args, identity)
         return 0
     except (Failure, OSError, ValueError, subprocess.SubprocessError) as error:

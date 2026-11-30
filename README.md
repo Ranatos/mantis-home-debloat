@@ -39,7 +39,7 @@ This is not a 4K Max tool and is not a universal Fire OS 6 exploit. Other builds
 ## Requirements
 
 - Python 3.9+ and Android platform-tools (`adb`).
-- Authorized ADB connection over USB or Wi-Fi.
+- Authorized USB ADB and a second network ADB connection to the same stick for temporary root. Ordinary non-root commands can use either connection.
 - Install and configure your preferred launcher yourself before changing HOME. It must advertise Android's native `MAIN` + `HOME` intent. A normal TV app is not a HOME launcher.
 - Keep the generated private backup directory. Restoring protected HOME changes requires temporary root again and may require a new boot before another exploit attempt.
 
@@ -50,7 +50,7 @@ This is not a 4K Max tool and is not a universal Fire OS 6 exploit. Other builds
 | Operation | USB ADB | Wi-Fi ADB |
 | --- | --- | --- |
 | Audit, previews, debloat and debloat restore | Yes | Yes |
-| Initial HOME replacement / protected HOME restoration using temporary root | Yes | Yes |
+| Temporary-root HOME changes and `root-test` | Required as primary | Required as additional connection |
 | Set another default after stock HOME is already inactive (`home --launcher ...`) | Yes | Yes |
 | Bootfix install/configuration and settings restoration | Yes | Yes |
 
@@ -62,9 +62,9 @@ adb devices -l
 python3 scripts/mantis.py --serial DEVICE_IP:5555 audit
 ```
 
-Examples use `ADB_SERIAL` for either connection. Replace it with an authorized (`device`) entry from `adb devices -l`.
+Examples use `ADB_SERIAL` for ordinary commands and `USB_SERIAL` for root. A USB row must be authorized (`device`) and include a `usb:` field in `adb devices -l`.
 
-The original combined deployment required both USB and Wi-Fi ADB. These scripts accept either transport independently. GhostLock root was observed over Wi-Fi on the supported stick; the subsequent HOME action permission fix still needs device validation.
+The temporary-root path uses the shell staging and invocation from the previously used deployment: USB as primary, network ADB as an additional checked connection to the same hardware serial. Wi-Fi-only root support and the Python root executor have been removed. The GhostLock reclaim-marker fix is retained; the separated HOME payload still requires device validation.
 
 Backups also record the ADB identifier. Restore using the same identifier used to create the backup; a backup made over USB currently cannot be restored using an IP identifier, or vice versa.
 
@@ -117,7 +117,8 @@ python3 scripts/mantis.py --serial ADB_SERIAL home
 For the first stock-HOME replacement, build the exact temporary-root binary as described in [exploit/README.md](exploit/README.md), then run:
 
 ```sh
-python3 scripts/mantis.py --serial ADB_SERIAL home \
+python3 scripts/mantis.py --serial USB_SERIAL home \
+  --network-serial DEVICE_IP:5555 \
   --root-binary "$PWD/private-build/ghostlock_root" \
   --apply --output "$PWD/private-backups"
 ```
@@ -131,7 +132,8 @@ The exploit is temporary and exec-only: no persistent root daemon, `su` installa
 Restore a HOME backup:
 
 ```sh
-python3 scripts/mantis.py --serial ADB_SERIAL restore-home \
+python3 scripts/mantis.py --serial USB_SERIAL restore-home \
+  --network-serial DEVICE_IP:5555 \
   --backup /absolute/path/to/home-RUN/backup.json \
   --root-binary "$PWD/private-build/ghostlock_root"
 # Use the same ADB identifier as the original backup.
@@ -139,6 +141,22 @@ python3 scripts/mantis.py --serial ADB_SERIAL restore-home \
 ```
 
 Backups are bound to the device hardware serial, firmware and ADB serial. Use the same authorized ADB serial for recovery. If there was no resolved HOME before the change, the backup cannot recreate an Android chooser preference; select another valid installed launcher with `home` instead.
+
+## Test the restored USB root path
+
+This test runs GhostLock and the HOME-only action with the existing states as the desired states. It does not change the launcher preference, debloat or install apps. It still performs a real temporary-root attempt; reboot before another attempt, including after a failure.
+
+```sh
+adb connect DEVICE_IP:5555
+adb devices -l
+python3 scripts/mantis.py --serial USB_SERIAL root-test \
+  --network-serial DEVICE_IP:5555 \
+  --root-binary "$PWD/private-build/ghostlock_root" \
+  --output "$PWD/private-backups"
+# Preview above; add --apply to perform the test.
+```
+
+Success ends with `ROOT_TEST=PASS`. Keep the printed backup directory; `deploy.log`, `root.log` and the action journal describe failures. The previous private Wi-Fi-only test wrapper is retired.
 
 ## Boot animation after replacing HOME
 

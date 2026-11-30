@@ -138,6 +138,20 @@ class MantisTests(unittest.TestCase):
         with self.assertRaises(m.Failure):self.quiet(m.home, self.device, self.args, IDENTITY)
         self.assertEqual(self.device.calls, [])
 
+    def test_root_test_keeps_all_existing_home_states(self):
+        from unittest.mock import patch
+        self.args.apply = True
+        with patch.object(m, 'root_home') as root:
+            self.quiet(m.root_test, self.device, self.args, IDENTITY)
+        config = root.call_args[0][3]
+        self.assertEqual(config['TARGET_HOME'], '-')
+        self.assertEqual(config['BEFORE_STOCK'], config['DESIRED_STOCK'])
+        self.assertEqual(config['BEFORE_HIDDEN'], config['DESIRED_HIDDEN'])
+        self.assertEqual(self.device.calls, [])
+        backup = json.loads(next(Path(self.args.output).glob('*/backup.json')).read_text())
+        self.assertEqual(backup['status'], 'complete')
+        self.assertEqual(backup['before'], backup['after'])
+
     def test_backup_bound_to_hardware_identity_and_transport(self):
         path = self.path / 'backup.json'
         m.write_json(path, {'schema': 1, 'operation': 'home', 'identity': IDENTITY, 'serial': 'TEST'})

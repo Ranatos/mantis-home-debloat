@@ -1,6 +1,6 @@
 # Recovery
 
-Keep an authorized USB or Wi-Fi ADB connection and the private backup directory. The new command entrypoint is `scripts/mantis.py`; the old combined Wolf deployment scripts are no longer part of the current tree.
+Keep authorized USB and network ADB connections for temporary-root recovery and the private backup directory. The new command entrypoint is `scripts/mantis.py`; the old combined Wolf deployment scripts are no longer part of the current tree.
 
 ## Debloat
 
@@ -14,7 +14,7 @@ If ADB disappeared during an apply/rollback, reconnect the same authorized devic
 
 A fresh boot may be required before another temporary-root attempt. The driver will not retry root in the same boot. Do not delete its attempt marker to bypass this restriction. If the original resolver was a chooser instead of an actual HOME activity, select a valid installed launcher using `home`; the script does not invent a previous default.
 
-On a root-action failure, inspect `root.log` for `ROOT_HOME_ROLLBACK=PASS` or `ROOT_HOME_ROLLBACK=FAIL`. On ADB loss/timeouts the actual device state can be uncertain; inspect it after reconnecting. The script never reboots a device to hide an incomplete rollback.
+On a root-action failure, inspect `root.log` for `ROOT_ROLLBACK=PASS` or `ROOT_ROLLBACK=FAIL`. On ADB loss/timeouts the actual device state can be uncertain; inspect it after reconnecting. The script never reboots a device to hide an incomplete rollback.
 
 These backups restore package/component settings, not an erased or reflashed operating system. Factory reset/reflashing is not part of these scripts.
 

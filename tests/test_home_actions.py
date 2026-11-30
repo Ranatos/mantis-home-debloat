@@ -64,12 +64,14 @@ class HomeActionTests(unittest.TestCase):
         values={'TARGET_HOME':'example.launcher/example.launcher.Home','OLD_HOME':self.initial['home'],
                 'BEFORE_STOCK':0,'BEFORE_HIDDEN':0,'DESIRED_STOCK':2,'DESIRED_HIDDEN':1}
         values.update(overrides)
-        (self.path/'home.conf').write_text(''.join(k+'='+shlex.quote(str(v))+'\n' for k,v in values.items()))
-        return subprocess.run(['sh',str(mantis.ROOT/'scripts/device-home-actions.sh')],cwd=self.path,env=self.env,capture_output=True,text=True)
+        body=(mantis.ROOT/'scripts/device-home-actions.sh').read_text().split('\n',1)[1]
+        action=self.path/'device-root-actions.sh'
+        action.write_text('#!/system/bin/sh\n'+''.join(k+'='+shlex.quote(str(v))+'\n' for k,v in values.items())+body)
+        return subprocess.run(['sh',str(action)],cwd=self.path,env=self.env,capture_output=True,text=True)
 
     def test_home_changes_only_home_component_starter_and_preference(self):
         result=self.run_action();self.assertEqual(result.returncode,0,result.stdout+result.stderr)
-        self.assertIn('ROOT_HOME=PASS',result.stdout)
+        self.assertIn('ROOT_ACTIONS=PASS',result.stdout)
         state=json.loads(self.state.read_text())
         self.assertEqual(state['component'],2);self.assertTrue(state['hidden'])
         self.assertEqual(len(state['mutations']),3)
@@ -80,7 +82,7 @@ class HomeActionTests(unittest.TestCase):
         state=dict(self.initial,reject_target='example.launcher/example.launcher.Home')
         self.state.write_text(json.dumps(state))
         result=self.run_action();self.assertNotEqual(result.returncode,0)
-        self.assertIn('ROOT_HOME_ROLLBACK=PASS',result.stdout)
+        self.assertIn('ROOT_ROLLBACK=PASS',result.stdout)
         state=json.loads(self.state.read_text())
         self.assertEqual(state['component'],0);self.assertFalse(state['hidden'])
         self.assertEqual(state['home'],self.initial['home'])
@@ -105,7 +107,7 @@ class HomeActionTests(unittest.TestCase):
         state=json.loads(self.state.read_text());state['properties']['ro.build.id']='OTHER'
         self.state.write_text(json.dumps(state))
         result=self.run_action();self.assertNotEqual(result.returncode,0)
-        self.assertIn('identity-ro.build.id expected=NS6711 actual=OTHER',result.stdout)
+        self.assertIn('identity-ro.build.id',result.stdout)
         self.assertEqual(json.loads(self.state.read_text())['mutations'],[])
 
 

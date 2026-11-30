@@ -1,4 +1,4 @@
-name: Toolkit checks
+name: Script checks
 on:
   push:
     branches: [modern]
@@ -16,6 +16,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Check shell syntax
-        run: sh -n scripts/device-home-actions.sh scripts/setup-linux-host.sh
+        run: sh -n scripts/device-home-actions.sh scripts/setup-linux-host.sh scripts/run-home-root.sh scripts/adb-transport.sh
       - name: Run mocked host and device-action tests
         run: python3 -m unittest discover -s tests -v

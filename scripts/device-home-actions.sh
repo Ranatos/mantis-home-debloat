@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # Invoked only by the exact-build temporary-root runner. Never installs or debloats apps.
 set -u
-. ./home.conf
+# HOME parameters are prepended by the host before staging.
 changed_stock=0
 changed_starter=0
 changed_preference=0
@@ -46,23 +46,23 @@ rollback() {
   if [ "$changed_preference" = 1 ] && [ "$OLD_HOME" != - ]; then
     case "$OLD_HOME" in android/*) ;; *) cmd package set-home-activity --user 0 "$OLD_HOME" || status=1 ;; esac
   fi
-  if [ "$status" = 0 ]; then printf '%s\n' 'ROOT_HOME_ROLLBACK=PASS'
-  else printf '%s\n' 'ROOT_HOME_ROLLBACK=FAIL'; fi
+  if [ "$status" = 0 ]; then printf '%s\n' 'ROOT_ROLLBACK=PASS'
+  else printf '%s\n' 'ROOT_ROLLBACK=FAIL'; fi
 }
-fail() { printf 'ROOT_HOME_ERROR=%s\n' "$*"; rollback; printf '%s\n' 'ROOT_HOME=FAIL'; exit 1; }
+fail() { printf 'ROOT_ACTIONS_ERROR=%s\n' "$*"; rollback; printf '%s\n' 'ROOT_ACTIONS=FAIL'; exit 1; }
 trap 'fail interrupted' HUP INT TERM
 [ "$(id -u)" = 0 ] || fail not-root
 [ "$(getenforce)" = Enforcing ] || fail selinux
-check_property() {
-  property_actual=$(getprop "$1") || fail "identity-$1 unreadable"
-  [ "$property_actual" = "$2" ] || fail "identity-$1 expected=$2 actual=$property_actual"
+expect_prop() {
+  actual=$(getprop "$1") || fail "getprop-$1"
+  [ "$actual" = "$2" ] || fail "identity-$1"
 }
-check_property ro.product.manufacturer Amazon
-check_property ro.product.model AFTMM
-check_property ro.product.device mantis
-check_property ro.build.id NS6711
-check_property ro.build.version.incremental 0011644900484
-check_property ro.build.fingerprint 'Amazon/mantis/mantis:6.0/NS6711/5908N:user/amz-p,release-keys'
+expect_prop ro.product.manufacturer Amazon
+expect_prop ro.product.model AFTMM
+expect_prop ro.product.device mantis
+expect_prop ro.build.id NS6711
+expect_prop ro.build.version.incremental 0011644900484
+expect_prop ro.build.fingerprint 'Amazon/mantis/mantis:6.0/NS6711/5908N:user/amz-p,release-keys'
 [ "$(uname -r)" = '4.4.120+' ] && [ "$(uname -m)" = armv7l ] || fail kernel
 case "$BEFORE_STOCK:$DESIRED_STOCK" in [012]:[012]) ;; *) fail invalid-component-state ;; esac
 case "$BEFORE_HIDDEN:$DESIRED_HIDDEN" in [01]:[01]) ;; *) fail invalid-starter-state ;; esac
@@ -87,4 +87,4 @@ if [ "$TARGET_HOME" != - ]; then
   cmd package set-home-activity --user 0 "$TARGET_HOME" || fail preferred-home
   [ "$(normalize "$(resolve_home)")" = "$(normalize "$TARGET_HOME")" ] || fail home-readback
 fi
-printf '%s\n' '[journal] home complete' 'ROOT_HOME=PASS'
+printf '%s\n' '[journal] complete' 'ROOT_ACTIONS=PASS'
