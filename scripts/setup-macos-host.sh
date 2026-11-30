@@ -23,7 +23,7 @@ valid_ndk() {
 }
 if [ "${1:-}" = --help ] || [ "${1:-}" = -h ]; then
   printf '%s\n' 'usage: scripts/setup-macos-host.sh' \
-    'Uses/downloads pinned Android NDK r30, then optionally builds patched GhostLock on macOS (Intel or Apple Silicon).' \
+    'Uses/downloads pinned Android NDK r30, then optionally builds both GhostLock variants on macOS (Intel or Apple Silicon).' \
     'Prepares adb/aapt/apksigner; requires Xcode Command Line Tools, Python 3.9+ and JDK 17+. Never runs deployment.' \
     'MANTIS_NDK_DIR selects an existing NDK; MANTIS_GHOSTLOCK_DIR selects a clean pinned source checkout.'
   exit 0
@@ -102,7 +102,7 @@ if [ -z "$ndk_dir" ]; then
   stage=
 fi
 printf 'NDK_PATH=%s\n' "$ndk_dir"
-if ! confirm 'Fetch/apply the pinned GhostLock source and build the root tool?'; then
+if ! confirm 'Fetch/apply the pinned GhostLock source and build original plus optional reclaim-fix binaries?'; then
   printf '%s\n' 'ROOT_BUILD=SKIPPED' 'HOST_SETUP=PASS'
   exit 0
 fi

@@ -2,7 +2,7 @@
 
 **Replace Amazon Home with a launcher of your choice and optionally debloat a first-generation Fire TV Stick 4K.** HOME replacement and debloat are separate operations. No specific launcher is bundled or required.
 
-Based on [Delitants/firetv-mantis-standalone](https://github.com/Delitants/firetv-mantis-standalone). This version separates its actions, removes Wolf Launcher installation and menu/layout automation, and keeps native Android launcher selection. Temporary root uses [R0rt1z2/GhostLock](https://github.com/R0rt1z2/GhostLock) with the Mantis port and a reclaim-marker lookup fix. [srbh-Testing/mantis-bootfix](https://github.com/srbh-Testing/mantis-bootfix) supplies the helper that prevents the boot animation waiting for Amazon Home after replacement.
+Based on [Delitants/firetv-mantis-standalone](https://github.com/Delitants/firetv-mantis-standalone). This version separates its actions, removes Wolf Launcher installation and menu/layout automation, and keeps native Android launcher selection. Temporary root uses [R0rt1z2/GhostLock](https://github.com/R0rt1z2/GhostLock) with the original Mantis port by default and an optional reclaim-marker lookup variant. [srbh-Testing/mantis-bootfix](https://github.com/srbh-Testing/mantis-bootfix) supplies the helper that prevents the boot animation waiting for Amazon Home after replacement.
 
 ## What it does
 
@@ -45,7 +45,7 @@ adb devices -l
 python3 scripts/mantis.py --serial USB_SERIAL audit
 ```
 
-Build the patched GhostLock binary once using the helper for your computer:
+Build the GhostLock variants once using the helper for your computer:
 
 ```sh
 # macOS: Xcode Command Line Tools, Python 3.9+ and JDK 17+ must be installed.
@@ -55,7 +55,7 @@ sh scripts/setup-macos-host.sh
 sh scripts/setup-linux-host.sh
 ```
 
-Both helpers ask before downloading the pinned NDK and building the pinned/patched source. Linux also offers to install missing host tools. The macOS helper also prepares `adb`, `aapt` and `apksigner`: it reuses installed tools or offers to install Google SDK platform-tools/build-tools 35.0.0. SDK license prompts remain interactive. Their paths are saved privately, so subsequent Python commands need no extra tool-path flags or shell-profile changes. It does not install Homebrew packages. Output: `private-build/ghostlock_root`. No compiled root binary is published here. See [GhostLock build details](exploit/README.md).
+Both helpers ask before downloading the pinned NDK and building the pinned/patched source. Linux also offers to install missing host tools. The macOS helper also prepares `adb`, `aapt` and `apksigner`: it reuses installed tools or offers to install Google SDK platform-tools/build-tools 35.0.0. SDK license prompts remain interactive. Their paths are saved privately, so subsequent Python commands need no extra tool-path flags or shell-profile changes. It does not install Homebrew packages. Output: `private-build/ghostlock_root` (original Mantis port), plus explicitly named original and optional reclaim-fix binaries. No compiled root binary is published here. See [GhostLock build details](exploit/README.md).
 
 ### 2. Replace Amazon Home
 
@@ -82,6 +82,25 @@ Optional `home` flags:
 | `--bootfix-apk PATH` | Use a trusted custom Bootfix APK instead of the pinned upstream APK |
 
 Bootfix is installed as a normal app after HOME succeeds; it needs no root itself. Its APK is obtained from the pinned upstream submodule or downloaded from that same commit. If accessibility activation does not stick, the installer preserves prior accessibility settings and uses the APK's boot receiver instead. If Bootfix fails, HOME success is reported separately: finish Bootfix using the [standalone instructions](bootfix/README.md), without repeating root.
+
+### Optional GhostLock fallback
+
+Start with `private-build/ghostlock_root` (the original Mantis port). Both host helpers also build `private-build/ghostlock_root-reclaim-fix`, which changes two reclaim-marker lookups from `ASHMEM_MISC_FOPS` to `0`.
+
+This alternative was introduced after the original port reported:
+
+```text
+[write] reclaim socket=-1
+[-] fops marker absent from every reclaim socket; holding reclaim
+```
+
+If that exact error occurs, reboot the stick before another root attempt, then repeat the same HOME command with this argument instead:
+
+```sh
+--root-binary "$PWD/private-build/ghostlock_root-reclaim-fix"
+```
+
+This is an experimental alternative, not a guaranteed fix. It previously succeeded on the tested stick, but later produced `preloaded read slot failed value=00000000 errno=0`; the original port subsequently passed a root diagnostic test. That later error is a different failure. There is no automatic fallback or retry. See [variant details](exploit/README.md#original-and-optional-reclaim-marker-variant).
 
 ### 3. Optionally debloat
 

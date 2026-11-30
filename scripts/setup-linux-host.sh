@@ -28,7 +28,7 @@ valid_ndk() {
 
 if [ "${1:-}" = --help ] || [ "${1:-}" = -h ]; then
   printf '%s\n' 'usage: scripts/setup-linux-host.sh' \
-    'Installs missing Ubuntu/Debian host tools and Android NDK r30 with Y/N prompts, then optionally builds GhostLock. It never runs deployment.'
+    'Installs missing Ubuntu/Debian host tools and Android NDK r30 with Y/N prompts, then optionally builds original and reclaim-fix GhostLock variants. It never runs deployment.'
   exit 0
 fi
 [ "$#" -eq 0 ] || fail 'usage: scripts/setup-linux-host.sh'
@@ -149,7 +149,7 @@ if [ -z "$ndk_dir" ]; then
 fi
 printf 'NDK_PATH=%s\n' "$ndk_dir"
 
-if ! confirm 'Fetch/apply the pinned GhostLock source and build the root tool?'; then
+if ! confirm 'Fetch/apply the pinned GhostLock source and build original plus optional reclaim-fix binaries?'; then
   printf '%s\n' 'ROOT_BUILD=SKIPPED' 'HOST_SETUP=PASS'
   exit 0
 fi

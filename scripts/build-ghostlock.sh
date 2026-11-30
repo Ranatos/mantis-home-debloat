@@ -52,11 +52,25 @@ mkdir -p "$ROOT/private-build"
 chmod 700 "$ROOT/private-build"
 build_dir=$(mktemp -d "$ROOT/private-build/source.XXXXXX")
 git -C "$ghostlock_dir" archive HEAD | tar -xf - -C "$build_dir"
+# Build the original Mantis port first. Patch 0002 is an optional comparison variant.
+clang=$ndk_dir/$CLANG_REL
+make -C "$build_dir" NDK="$ndk_dir" CC="$clang" API=24 OUTDIR=build-original
+python3 "$ROOT/scripts/check-root-binary.py" "$build_dir/build-original/ghostlock_root"
+cp "$build_dir/build-original/ghostlock_root" "$ROOT/private-build/ghostlock_root-original"
+
 patch -d "$build_dir" -p1 < "$ROOT/exploit/patches/0002-local-reclaim-marker-fix.patch"
 [ "$(sha256sum "$build_dir/src/gl_root.c" | awk '{print $1}')" = 9b787667d7c8d5007e7bdb09c5c71f554ba61e9b8f4c675254b258e00d1d14cd ] || fail 'Reclaim fix source hash mismatch'
-clang=$ndk_dir/$CLANG_REL
-make -C "$build_dir" NDK="$ndk_dir" CC="$clang" API=24
-python3 "$ROOT/scripts/check-root-binary.py" "$build_dir/build/ghostlock_root"
-cp "$build_dir/build/ghostlock_root" "$ROOT/private-build/ghostlock_root"
-printf 'ROOT_BINARY=%s\n' "$ROOT/private-build/ghostlock_root"
+make -C "$build_dir" NDK="$ndk_dir" CC="$clang" API=24 OUTDIR=build-reclaim-fix
+python3 "$ROOT/scripts/check-root-binary.py" "$build_dir/build-reclaim-fix/ghostlock_root"
+cp "$build_dir/build-reclaim-fix/ghostlock_root" "$ROOT/private-build/ghostlock_root-reclaim-fix"
+# Keep the existing deployment command working, but default it to the original port.
+cp "$ROOT/private-build/ghostlock_root-original" "$ROOT/private-build/ghostlock_root"
+(
+  cd "$ROOT/private-build"
+  sha256sum ghostlock_root ghostlock_root-original ghostlock_root-reclaim-fix > ghostlock-variants.sha256
+  sha256sum ghostlock_root > ghostlock_root.sha256
+)
+printf 'ROOT_VARIANT=original\nROOT_BINARY=%s\n' "$ROOT/private-build/ghostlock_root"
+printf 'ROOT_BINARY_ORIGINAL=%s\n' "$ROOT/private-build/ghostlock_root-original"
+printf 'ROOT_BINARY_RECLAIM_FIX=%s\n' "$ROOT/private-build/ghostlock_root-reclaim-fix"
 printf '%s\n' 'ROOT_BUILD=PASS' 'HOST_SETUP=PASS'
