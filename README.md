@@ -1,6 +1,8 @@
-# Mantis Scripts
+# Mantis Home & Debloat
 
-**Replace Amazon Home with a launcher of your choice and optionally debloat a first-generation Fire TV Stick 4K.** HOME replacement and debloat are separate operations. No specific launcher is bundled or required.
+[Source](https://github.com/Ranatos/mantis-home-debloat) · [Issues](https://github.com/Ranatos/mantis-home-debloat/issues)
+
+**Replace Amazon Home with a launcher of your choice and optionally debloat a first-generation Fire TV Stick 4K.** HOME replacement and debloat are separate operations. No specific launcher is bundled or required. An example compatible launcher is [Modern Leanback](https://github.com/Ranatos/ModernLeanback).
 
 Based on [Delitants/firetv-mantis-standalone](https://github.com/Delitants/firetv-mantis-standalone). This version separates its actions, removes Wolf Launcher installation and menu/layout automation, and keeps native Android launcher selection. Temporary root uses [R0rt1z2/GhostLock](https://github.com/R0rt1z2/GhostLock) with the original Mantis port by default and an optional reclaim-marker lookup variant. [srbh-Testing/mantis-bootfix](https://github.com/srbh-Testing/mantis-bootfix) supplies the helper that prevents the boot animation waiting for Amazon Home after replacement.
 
