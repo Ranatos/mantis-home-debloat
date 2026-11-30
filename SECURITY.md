@@ -10,5 +10,14 @@ OS build, is exec-only, keeps SELinux Enforcing, and has no persistent command
 service. Every mutation remains behind fail-closed identity and preservation
 checks.
 
-Before publication, run `sh tests/scan-excluded-content.sh .` and keep its
-result clean.
+Before publication, check the staged files and committed history:
+
+```sh
+python3 .github/publication/guard.py index
+python3 .github/publication/guard.py history HEAD
+```
+
+Optional local commit/push hooks can be installed with
+`python3 .github/publication/install-hooks.py`. The GitHub publication workflow
+also checks the committed history. Keep private build output and device
+backups in the ignored `private-build/` and `private-backups/` directories.

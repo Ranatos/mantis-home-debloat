@@ -1,6 +1,6 @@
 # Recovery
 
-Keep authorized USB and network ADB connections for temporary-root recovery and the private backup directory. The new command entrypoint is `scripts/mantis.py`; the old combined Wolf deployment scripts are no longer part of the current tree.
+Keep authorized USB and network ADB connections for temporary-root recovery and the private backup directory. Use `scripts/mantis.py` for HOME and debloat recovery.
 
 ## Debloat
 

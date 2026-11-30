@@ -17,7 +17,6 @@ EXPECTED = {'ro.product.manufacturer': 'Amazon', 'ro.product.model': 'AFTMM',
             'ro.product.device': 'mantis', 'ro.build.id': 'NS6711',
             'ro.build.version.incremental': '0011644900484',
             'ro.build.fingerprint': 'Amazon/mantis/mantis:6.0/NS6711/5908N:user/amz-p,release-keys'}
-PROFILE_SHA256 = '1ac2127f32117bb5a9b8176b5a1b3aae04070fe5843737a875ac5b25999e0fdb'
 STOCK = 'com.amazon.tv.launcher'
 ACTIVITY = 'com.amazon.tv.launcher.ui.HomeActivity_vNext'
 STARTER = 'com.amazon.firehomestarter'

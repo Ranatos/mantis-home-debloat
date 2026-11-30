@@ -34,7 +34,7 @@ Only this exact target is supported by the current guards and root profile:
 | Fingerprint | `Amazon/mantis/mantis:6.0/NS6711/5908N:user/amz-p,release-keys` |
 | Kernel / architecture | `4.4.120+` / `armv7l` |
 
-This is not a 4K Max tool and is not a universal Fire OS 6 exploit. Other builds stop at the identity check. The new launcher-neutral orchestration has host-side/mock tests; it has **not yet been tested end-to-end on a stick**. The underlying temporary-root/state changes were previously used on the exact target above.
+This is not a 4K Max tool and is not a universal Fire OS 6 exploit. Other builds stop at the identity check. The USB root and HOME replacement path was successfully tested on this target. The automatic Bootfix step has host-side tests but has not yet been validated as part of the combined device deployment.
 
 ## Requirements
 
@@ -46,7 +46,7 @@ This is not a 4K Max tool and is not a universal Fire OS 6 exploit. Other builds
 
 ## USB or Wi-Fi?
 
-`--serial` is ADB's device identifier, not necessarily a USB serial number. Use the first column of `adb devices -l`: a USB identifier or, for network ADB, an address such as `192.0.2.1:5555`.
+`--serial` is ADB's device identifier, not necessarily a USB serial number. Use the first column of `adb devices -l`: a USB identifier or, for network ADB, an address such as `192.0.2.10:5555`.
 
 | Operation | USB ADB | Wi-Fi ADB |
 | --- | --- | --- |
@@ -64,7 +64,7 @@ python3 scripts/mantis.py --serial DEVICE_IP:5555 audit
 
 Examples use `ADB_SERIAL` for ordinary commands and `USB_SERIAL` for root. A USB row must be authorized (`device`) and include a `usb:` field in `adb devices -l`.
 
-The temporary-root path uses the shell staging and invocation from the previously used deployment: USB as primary, network ADB as an additional checked connection to the same hardware serial. Wi-Fi-only root support and the Python root executor have been removed. The GhostLock reclaim-marker fix is retained; the separated HOME payload still requires device validation.
+The temporary-root path uses the shell staging and invocation from the previously used deployment: USB as primary, network ADB as an additional checked connection to the same hardware serial. Wi-Fi-only root support and the Python root executor have been removed. The GhostLock reclaim-marker fix is retained. The USB root and HOME replacement path has been validated on the supported stick.
 
 Backups also record the ADB identifier. Restore using the same identifier used to create the backup; a backup made over USB currently cannot be restored using an IP identifier, or vice versa.
 
@@ -154,7 +154,7 @@ The source is referenced by the Git submodule `bootfix/upstream`. See [bootfix/R
 
 ## Scope and recovery
 
-Debloat and HOME have separate backups and restore commands. Neither operation requires the other. There is no hardcoded third-party launcher or APK download. Review [RECOVERY.md](docs/RECOVERY.md) before applying protected changes. Do not delete your backups or run a second exploit attempt in a boot that already attempted root.
+Debloat and HOME have separate backups and restore commands. Neither operation requires the other. No third-party launcher is hardcoded or downloaded; Bootfix is obtained as described above. Review [RECOVERY.md](docs/RECOVERY.md) before applying protected changes. Do not delete your backups or run a second exploit attempt in a boot that already attempted root.
 
 ```sh
 python3 -m unittest discover -s tests -v
