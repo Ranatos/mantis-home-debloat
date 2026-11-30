@@ -47,3 +47,5 @@ com.android.packageinstaller
 com.android.providers.settings
 com.android.settings
 com.android.systemui
+com.amazon.android.marketplace
+com.amazon.venezia

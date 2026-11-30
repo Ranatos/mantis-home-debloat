@@ -16,3 +16,7 @@ a pinned submodule, and the installer reads or downloads the original APK
 from that pinned upstream revision. No Bootfix APK is bundled in the parent
 repository. Upstream has no explicit license declaration; this repository's
 MIT license does not apply to that upstream source or APK.
+
+Aurora Store is downloaded directly from the latest official GitLab release.
+The installer verifies its publisher certificate and Android compatibility;
+it does not redistribute an Aurora APK or change its signature.

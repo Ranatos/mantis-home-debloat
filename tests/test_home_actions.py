@@ -21,11 +21,12 @@ elif name=='getenforce':print('Enforcing')
 elif name=='getprop':print(s['properties'].get(args[0],''))
 elif name=='uname':print('4.4.120+' if args==['-r'] else 'armv7l')
 elif name=='pm':
- if args[:2]==['list','packages']:print('package:com.amazon.tv.launcher\\npackage:com.amazon.tv.settings.v2\\npackage:com.android.bluetooth')
+ if args[:2]==['list','packages']:print('package:com.amazon.tv.launcher\\npackage:com.amazon.tv.settings.v2\\npackage:com.android.bluetooth'+('\\npackage:com.aurora.store' if s.get('aurora',True) else ''))
  else:
   s['mutations'].append([name]+args)
   target=args[-1]
   if target=='com.amazon.firehomestarter':s['hidden']=args[0]=='hide'
+  elif target=='com.amazon.venezia':s['store_hidden']=args[0]=='hide'
   elif target=='com.amazon.tv.launcher/.ui.HomeActivity_vNext':s['component']={'default-state':0,'enable':1,'disable':2}[args[0]]
   else:raise SystemExit('unexpected package mutation')
   save();print('new state')
@@ -38,7 +39,8 @@ elif name=='cmd':
   s['home']=args[-1];save();print('Success')
  else:raise SystemExit('unexpected command')
 elif name=='dumpsys':
- if args[-1]=='com.amazon.firehomestarter':print('    User 0: installed=true hidden='+str(s['hidden']).lower()+' enabled=0')
+ if args[-1]=='com.amazon.venezia':print('    User 0: installed=true hidden='+str(s.get('store_hidden',False)).lower()+' enabled=0')
+ elif args[-1]=='com.amazon.firehomestarter':print('    User 0: installed=true hidden='+str(s['hidden']).lower()+' enabled=0')
  elif args[-1]=='com.amazon.tv.launcher':
   print('    User 0: installed=true hidden=false enabled=0')
   if s['component']==2:print('      disabledComponents:\\n        com.amazon.tv.launcher.ui.HomeActivity_vNext')
@@ -102,6 +104,25 @@ class HomeActionTests(unittest.TestCase):
         self.assertEqual(state['home'],self.initial['home'])
         self.assertEqual(len(state['mutations']),2)
         self.assertTrue(all(row[0]=='pm' for row in state['mutations']))
+
+    def test_aurora_replacement_hides_store_and_rolls_it_back_on_failure(self):
+        state=dict(self.initial,reject_target='example.launcher/example.launcher.Home',store_hidden=False)
+        self.state.write_text(json.dumps(state))
+        result=self.run_action(BEFORE_STORE=0,DESIRED_STORE=1)
+        self.assertNotEqual(result.returncode,0)
+        self.assertFalse(json.loads(self.state.read_text())['store_hidden'])
+
+    def test_store_is_never_hidden_without_installed_aurora(self):
+        state=dict(self.initial,aurora=False);self.state.write_text(json.dumps(state))
+        result=self.run_action(BEFORE_STORE=0,DESIRED_STORE=1)
+        self.assertNotEqual(result.returncode,0)
+        self.assertEqual(json.loads(self.state.read_text())['mutations'],[])
+
+    def test_keep_store_unhides_previously_hidden_store(self):
+        state=dict(self.initial,store_hidden=True);self.state.write_text(json.dumps(state))
+        result=self.run_action(BEFORE_STORE=1,DESIRED_STORE=0)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertFalse(json.loads(self.state.read_text())['store_hidden'])
 
     def test_wrong_firmware_never_changes_packages(self):
         state=json.loads(self.state.read_text());state['properties']['ro.build.id']='OTHER'

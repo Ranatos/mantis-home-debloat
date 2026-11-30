@@ -1,4 +1,3 @@
-com.amazon.android.marketplace
 com.amazon.bueller.music
 com.amazon.bueller.notification
 com.amazon.bueller.photos

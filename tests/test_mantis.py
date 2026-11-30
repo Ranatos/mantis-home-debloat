@@ -28,7 +28,8 @@ class FakeDevice:
         self.states = {'example.bloat.one': {'installed': True, 'hidden': False, 'enabled': 0},
                        'example.bloat.two': {'installed': True, 'hidden': False, 'enabled': 1},
                        m.STOCK: {'installed': True, 'hidden': False, 'enabled': 0},
-                       m.STARTER: {'installed': True, 'hidden': True, 'enabled': 0}}
+                       m.STARTER: {'installed': True, 'hidden': True, 'enabled': 0},
+                       m.APPSTORE: {'installed': True, 'hidden': False, 'enabled': 0}}
         self.calls = []
         self.current_home = 'old.launcher/old.launcher.Home'
         self.fail_package = None
@@ -67,9 +68,10 @@ class MantisTests(unittest.TestCase):
         self.list.write_text('example.bloat.one\nexample.bloat.two\n')
         self.device = FakeDevice()
         self.args = SimpleNamespace(packages=str(self.list), apply=False, output=str(self.path / 'backups'),
-                                    serial='TEST', launcher=TARGET, root_binary='/mock/fixed-root', network_serial='192.0.2.1:5555')
+                                    serial='TEST', launcher=TARGET, root_binary='/mock/fixed-root', network_serial='192.0.2.1:5555', keep_amazon_appstore=True)
         def root_action(device, args, run, config):
             if config['TARGET_HOME'] != '-':device.current_home = config['TARGET_HOME']
+            if config.get('DESIRED_STORE',-1) != -1:device.states[m.APPSTORE]['hidden']=bool(config['DESIRED_STORE'])
         self.root = patch.object(m, 'root_home', side_effect=root_action).start()
         self.addCleanup(patch.stopall)
         self.apk = self.path / 'bootfix.apk';self.apk.write_bytes(b'mock-apk')
@@ -191,6 +193,23 @@ class MantisTests(unittest.TestCase):
         self.assertEqual(backup['status'], 'home-complete-bootfix-failed')
         self.assertEqual(backup['home_status'], 'complete')
         self.assertEqual(self.device.current_home, TARGET)
+
+    def test_default_replacement_installs_aurora_before_hiding_amazon_store(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        self.args.apply=True;self.args.keep_amazon_appstore=False
+        module=SimpleNamespace(prepare=Mock(return_value={'apk':'mock.apk','version':'99.0'}),install=Mock())
+        with patch.dict('sys.modules',{'aurora':module}):
+            self.quiet(m.home,self.device,self.args,IDENTITY)
+        module.prepare.assert_called_once();module.install.assert_called_once()
+        self.assertTrue(self.device.states[m.APPSTORE]['hidden'])
+        self.assertEqual(self.root.call_args[0][3]['DESIRED_STORE'],1)
+
+    def test_keep_flag_shows_amazon_store_without_aurora_download(self):
+        self.args.apply=True;self.device.states[m.APPSTORE]['hidden']=True
+        self.quiet(m.home,self.device,self.args,IDENTITY)
+        self.assertFalse(self.device.states[m.APPSTORE]['hidden'])
+        self.assertEqual(self.root.call_args[0][3]['DESIRED_STORE'],0)
 
     def test_backup_bound_to_hardware_identity_and_transport(self):
         path = self.path / 'backup.json'

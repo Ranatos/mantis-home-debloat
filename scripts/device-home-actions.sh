@@ -5,6 +5,9 @@ set -u
 changed_stock=0
 changed_starter=0
 changed_preference=0
+changed_store=0
+BEFORE_STORE=${BEFORE_STORE:--1}
+DESIRED_STORE=${DESIRED_STORE:--1}
 STOCK='com.amazon.tv.launcher/.ui.HomeActivity_vNext'
 STARTER=com.amazon.firehomestarter
 normalize() {
@@ -39,8 +42,19 @@ stock_disabled() {
     sed -n '/^      disabledComponents:$/,/^[[:space:]]\{0,6\}[^[:space:]]/p' |
     grep -Fx '        com.amazon.tv.launcher.ui.HomeActivity_vNext' >/dev/null
 }
+store_hidden() {
+  dumpsys package com.amazon.venezia | grep -F 'User 0:' | grep -Fq 'hidden=true'
+}
+set_store() {
+  case "$1" in
+    0) pm unhide --user 0 com.amazon.venezia ;;
+    1) pm hide --user 0 com.amazon.venezia ;;
+    *) return 1 ;;
+  esac
+}
 rollback() {
   status=0
+  if [ "$changed_store" = 1 ]; then set_store "$BEFORE_STORE" || status=1; fi
   if [ "$changed_stock" = 1 ]; then set_stock "$BEFORE_STOCK" || status=1; fi
   if [ "$changed_starter" = 1 ]; then set_hidden "$BEFORE_HIDDEN" || status=1; fi
   if [ "$changed_preference" = 1 ] && [ "$OLD_HOME" != - ]; then
@@ -66,6 +80,10 @@ expect_prop ro.build.fingerprint 'Amazon/mantis/mantis:6.0/NS6711/5908N:user/amz
 [ "$(uname -r)" = '4.4.120+' ] && [ "$(uname -m)" = armv7l ] || fail kernel
 case "$BEFORE_STOCK:$DESIRED_STOCK" in [012]:[012]) ;; *) fail invalid-component-state ;; esac
 case "$BEFORE_HIDDEN:$DESIRED_HIDDEN" in [01]:[01]) ;; *) fail invalid-starter-state ;; esac
+case "$BEFORE_STORE:$DESIRED_STORE" in -1:-1|[01]:[01]) ;; *) fail invalid-store-state ;; esac
+if [ "$DESIRED_STORE" = 1 ]; then
+  pm list packages -e --user 0 | grep -Fx 'package:com.aurora.store' >/dev/null || fail aurora-not-installed
+fi
 # Keep stock Settings and device services available: only the specific Home activity changes.
 for package in com.amazon.tv.launcher com.amazon.tv.settings.v2 com.android.bluetooth; do
   pm list packages -e --user 0 | grep -Fx "package:$package" >/dev/null || fail "protected-$package"
@@ -82,6 +100,14 @@ if [ "$DESIRED_STOCK" = 2 ]; then stock_disabled || fail component-readback
 else stock_disabled && fail component-readback; fi
 if [ "$DESIRED_HIDDEN" = 1 ]; then hidden || fail starter-readback
 else hidden && fail starter-readback; fi
+if [ "$DESIRED_STORE" != -1 ]; then
+  if [ "$BEFORE_STORE" != "$DESIRED_STORE" ]; then
+    changed_store=1
+    set_store "$DESIRED_STORE" || fail appstore-state
+  fi
+  if [ "$DESIRED_STORE" = 1 ]; then store_hidden || fail appstore-readback
+  else store_hidden && fail appstore-readback; fi
+fi
 if [ "$TARGET_HOME" != - ]; then
   changed_preference=1
   cmd package set-home-activity --user 0 "$TARGET_HOME" || fail preferred-home

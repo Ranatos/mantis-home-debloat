@@ -20,6 +20,7 @@ EXPECTED = {'ro.product.manufacturer': 'Amazon', 'ro.product.model': 'AFTMM',
 STOCK = 'com.amazon.tv.launcher'
 ACTIVITY = 'com.amazon.tv.launcher.ui.HomeActivity_vNext'
 STARTER = 'com.amazon.firehomestarter'
+APPSTORE = 'com.amazon.venezia'
 PACKAGE = re.compile(r'[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+\Z')
 COMPONENT = re.compile(r'([A-Za-z][A-Za-z0-9_.]*)/([A-Za-z_.$][A-Za-z0-9_.$]*)\Z')
 
@@ -267,7 +268,13 @@ def home(device, args, identity):
     _, stock = device.package(STOCK)
     starter, _ = device.package(STARTER)
     before = {'stock_component': activity_state(stock), 'starter_hidden': starter['hidden'], 'home': device.home()}
+    appstore, _ = device.package(APPSTORE)
+    before['appstore_hidden'] = appstore['hidden'] if appstore['installed'] else None
+    keep_appstore = getattr(args, 'keep_amazon_appstore', False)
+    desired_store = 0 if keep_appstore else 1
+    if before['appstore_hidden'] is None:desired_store = -1
     print('HOME target:', target or 'native Android choice')
+    print('APPSTORE: keep/show Amazon; skip Aurora' if keep_appstore else 'APPSTORE: install latest stable Aurora, then hide Amazon Appstore')
     print('HOME deployment uses temporary root, then automatically installs/configures Bootfix.')
     if not args.apply:
         print('PLAN ONLY. HOME replacement then Bootfix installation/configuration. Add --apply --output DIRECTORY.')
@@ -277,6 +284,10 @@ def home(device, args, identity):
     if not getattr(args, 'network_serial', None):
         raise Failure('--network-serial IP:5555 is required alongside USB --serial for HOME deployment')
     bootfix_apk, bootfix_aapt = prepare_home_bootfix(args)
+    aurora_release = None
+    if not keep_appstore:
+        import aurora
+        aurora_release = aurora.prepare(ROOT / 'private-build/aurora', bootfix_aapt, getattr(args, 'apksigner', None))
     if target:
         # Verify the selected app really opens before touching stock Home.
         result = device.shell('am', 'start', '-W', '-n', target)
@@ -289,16 +300,28 @@ def home(device, args, identity):
     run, backup = new_backup(args.output, 'home', identity, args.serial)
     backup.update(before=before, target=target)
     write_json(run / 'backup.json', backup)
+    phase = 'aurora' if aurora_release is not None else 'root'
     try:
+        if aurora_release is not None:
+            import aurora
+            aurora.install(device, aurora_release)
+            backup['aurora'] = aurora_release
+            write_json(run / 'backup.json', backup)
+        phase = 'root'
         root_home(device, args, run, {'TARGET_HOME': target or '-', 'OLD_HOME': before['home'] or '-',
             'BEFORE_STOCK': before['stock_component'], 'BEFORE_HIDDEN': int(before['starter_hidden']),
-            'DESIRED_STOCK': 2, 'DESIRED_HIDDEN': 1})
+            'DESIRED_STOCK': 2, 'DESIRED_HIDDEN': 1,
+            'BEFORE_STORE': int(before['appstore_hidden']) if before['appstore_hidden'] is not None else -1,
+            'DESIRED_STORE': desired_store})
         if target and device.home() != target:
             raise Failure('HOME readback does not match the requested launcher')
         _, stock_after = device.package(STOCK)
         starter_after, _ = device.package(STARTER)
         if activity_state(stock_after) != 2 or not starter_after['hidden'] or not device.launchers():
             raise Failure('Stock HOME state or available launchers failed readback')
+        if desired_store != -1:
+            store_after, _ = device.package(APPSTORE)
+            if int(store_after['hidden']) != desired_store:raise Failure('Amazon Appstore visibility readback failed')
         backup.update(home_status='complete', status='home-complete-bootfix-pending',
                       bootfix_output=str(run / 'bootfix'), bootfix_apk_sha256=hashlib.sha256(bootfix_apk.read_bytes()).hexdigest())
         write_json(run / 'backup.json', backup)
@@ -309,8 +332,9 @@ def home(device, args, identity):
         if backup.get('home_status') == 'complete':
             backup.update(status='home-complete-bootfix-failed', bootfix_status='failed')
             raise Failure(f'HOME replacement succeeded, but Bootfix failed: {error}; configure Bootfix separately without repeating root. Backup: {run / "backup.json"}') from error
-        backup['status'] = 'failed-inspect-root-log'
-        raise Failure(f'{error}; backup: {run / "backup.json"}') from error
+        backup['status'] = 'aurora-failed-before-root' if phase == 'aurora' else 'failed-inspect-root-log'
+        prefix = 'Aurora failed before root; Amazon Appstore was not hidden. ' if phase == 'aurora' else ''
+        raise Failure(f'{prefix}{error}; backup: {run / "backup.json"}') from error
     finally:
         write_json(run / 'backup.json', backup)
     print('HOME=PASS backup=' + str(run / 'backup.json'))
@@ -332,6 +356,11 @@ def restore(device, args, identity):
         _, stock = device.package(STOCK)
         starter, _ = device.package(STARTER)
         needs_root = activity_state(stock) != before['stock_component'] or starter['hidden'] != before['starter_hidden']
+        store_before = before.get('appstore_hidden')
+        store_current = None
+        if store_before is not None:
+            store_current, _ = device.package(APPSTORE)
+            needs_root = needs_root or store_current['hidden'] != store_before
         old_home = before.get('home')
         if old_home:
             old_home = component(old_home)
@@ -341,7 +370,9 @@ def restore(device, args, identity):
             run = path.parent / ('restore-' + secrets.token_hex(4));run.mkdir(mode=0o700)
             root_home(device, args, run, {'TARGET_HOME': old_home, 'OLD_HOME': device.home() or '-',
                 'BEFORE_STOCK': activity_state(stock), 'BEFORE_HIDDEN': int(starter['hidden']),
-                'DESIRED_STOCK': before['stock_component'], 'DESIRED_HIDDEN': int(before['starter_hidden'])})
+                'DESIRED_STOCK': before['stock_component'], 'DESIRED_HIDDEN': int(before['starter_hidden']),
+                'BEFORE_STORE': int(store_current['hidden']) if store_current is not None else -1,
+                'DESIRED_STORE': int(store_before) if store_before is not None else -1})
         else:
             device.shell('cmd', 'package', 'set-home-activity', '--user', '0', old_home)
         if device.home() != old_home:
@@ -362,7 +393,9 @@ def main(argv=None):
     h.add_argument('--launcher', help='Optional package.name/.HomeActivity; otherwise preserve native HOME choice')
     h.add_argument('--output')
     h.add_argument('--bootfix-apk', help='Optional trusted Bootfix APK; default is pinned upstream APK')
-    h.add_argument('--aapt', help='SDK aapt path for Bootfix APK validation before root')
+    h.add_argument('--aapt', help='SDK aapt path for APK validation before root')
+    h.add_argument('--apksigner', help='SDK apksigner path for official Aurora signer verification')
+    h.add_argument('--keep-amazon-appstore', action='store_true', help='Keep/show Amazon Appstore and skip Aurora installation')
     rd = commands.add_parser('restore-debloat');rd.add_argument('--backup', required=True)
     rh = commands.add_parser('restore-home');rh.add_argument('--backup', required=True)
     for p in (d, h, rd, rh):

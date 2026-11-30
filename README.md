@@ -7,9 +7,9 @@ These scripts apply reversible changes over ADB to the **Amazon Fire TV Stick 4K
 | Command | Changes | Root needed? |
 | --- | --- | --- |
 | `debloat` | Disables packages from a configurable list for user 0; retains APKs and app data | No |
-| `home` | Disables Amazon's Home activity and hides its Home-starter, then installs/configures Bootfix | Temporary root on every applied HOME deployment |
+| `home` | Replaces Amazon Home, installs the latest stable Aurora Store and hides Amazon Appstore, then configures Bootfix | Temporary root on every applied HOME deployment |
 
-The commands run independently and have separate backup/restore commands. They default to **preview**; only `--apply` changes the device. Install and configure a native Android HOME launcher before replacing Amazon Home. Launcher installation is left to the user. After a successful HOME replacement, Bootfix is installed and configured automatically.
+The commands run independently and have separate backup/restore commands. They default to **preview**; only `--apply` changes the device. Install and configure a native Android HOME launcher before replacing Amazon Home. Launcher installation is left to the user. Aurora Store is installed before Amazon Appstore is hidden; Bootfix is configured after verified HOME replacement. Use `--keep-amazon-appstore` to keep/show Amazon Appstore and skip Aurora installation.
 
 ## Typical setup
 
@@ -34,12 +34,13 @@ Only this exact target is supported by the current guards and root profile:
 | Fingerprint | `Amazon/mantis/mantis:6.0/NS6711/5908N:user/amz-p,release-keys` |
 | Kernel / architecture | `4.4.120+` / `armv7l` |
 
-This is not a 4K Max tool and is not a universal Fire OS 6 exploit. Other builds stop at the identity check. The USB root and HOME replacement path was successfully tested on this target. The automatic Bootfix step has host-side tests but has not yet been validated as part of the combined device deployment.
+This is not a 4K Max tool and is not a universal Fire OS 6 exploit. Other builds stop at the identity check. The USB root and HOME replacement path was successfully tested on this target. The new store-choice and automatic Bootfix integration have host-side tests; the combined deployment still needs a device test.
 
 ## Requirements
 
 - Python 3.9+ and Android platform-tools (`adb`).
 - Android SDK `aapt` for the Bootfix APK check: on PATH, via `ANDROID_HOME` / `ANDROID_SDK_ROOT` (build-tools 35.0.0), or supplied with `home --aapt PATH`.
+- SDK `apksigner` for Aurora publisher verification, supplied with `--apksigner PATH` if it is not on PATH or in the configured SDK.
 - Authorized USB ADB and a second network ADB connection to the same stick for temporary root. Ordinary non-root commands can use either connection.
 - Install and configure your preferred launcher yourself before changing HOME. It must advertise Android's native `MAIN` + `HOME` intent. A normal TV app is not a HOME launcher.
 - Keep the generated private backup directory. Restoring protected HOME changes requires temporary root again and may require a new boot before another exploit attempt.
@@ -94,7 +95,7 @@ python3 scripts/mantis.py --serial ADB_SERIAL debloat \
 
 This disables currently active packages from [`manifests/remove-user0.txt`](manifests/remove-user0.txt) for user 0 using ordinary ADB. It does not uninstall APKs or delete app data. Packages already absent, hidden or disabled are skipped. A failed step attempts to restore the journaled changes and reports any incomplete rollback.
 
-Use `--packages /absolute/path/list.txt` for your own list: one package name per line, with optional `#` comments. Core device services, stock Settings, the Amazon launcher package and Home-starter are protected from this command. In particular, it cannot change HOME accidentally.
+Use `--packages /absolute/path/list.txt` for your own list: one package name per line, with optional `#` comments. Core device services, stock Settings, Amazon Appstore and its marketplace receiver, the Amazon launcher package and Home-starter are protected from this command. In particular, it cannot change HOME accidentally.
 
 This command does not use root, hide the Appstore, alter OTA packages or apply the old optional list that removed Prime Video/shopping apps. Protected-package changes rejected by Fire OS cause failure and rollback, rather than silently invoking an exploit. Some selected packages can affect app behavior; review the preview and package list first.
 
@@ -123,9 +124,9 @@ python3 scripts/mantis.py --serial USB_SERIAL home \
   --apply --output "$PWD/private-backups"
 ```
 
-The default operation requires at least one enabled third-party HOME launcher, then changes **only** the Amazon `HomeActivity_vNext` component and `com.amazon.firehomestarter`. Press Home on the remote to use Android's native launcher choice. An existing default is preserved; the chooser appears only when Android has no default and multiple eligible activities. The script does not hardcode a launcher or clear preferences.
+The operation requires an enabled third-party HOME launcher. By default it downloads and verifies the newest official stable Aurora release, installs it and confirms that it is launchable before running root. The root action disables Amazon `HomeActivity_vNext`, hides `com.amazon.firehomestarter` and hides Amazon Appstore. `--keep-amazon-appstore` skips Aurora download/installation and makes Amazon Appstore visible instead. No launcher package name is hardcoded. Press Home on the remote to use Android's native launcher choice. An existing default is preserved; the chooser appears only when Android has no default and multiple eligible activities. The script does not hardcode a launcher or clear preferences.
 
-Optionally add `--launcher your.launcher.package/.HomeActivity` to explicitly select a default over ADB. Only this optional mode opens the app to check it before changing HOME. Every applied `home` run executes GhostLock, even if Amazon Home is already inactive; already-correct package/component states are left as they are. Bootfix runs only after the HOME result is verified. The Amazon launcher package stays installed so its Settings activities remain available. No other packages are debloated. Bootfix is then installed as a normal app and configured.
+Optionally add `--launcher your.launcher.package/.HomeActivity` to explicitly select a default over ADB. Only this optional mode opens the app to check it before changing HOME. Every applied `home` run executes GhostLock, even if Amazon Home is already inactive; already-correct package/component states are left as they are. Bootfix runs only after the HOME result is verified. The Amazon launcher package stays installed so its Settings activities remain available. No other packages are debloated. Bootfix is then installed as a normal app and configured. Aurora is not version-pinned: the GitLab latest release is queried on each run, with the official signer and Android 7 compatibility checked before root. An incompatible or differently signed release stops deployment before Amazon Appstore is hidden.
 
 Root runs only when applying `home`, or when `restore-home --apply` must restore protected package/component states. The following Bootfix step needs no root; audit, previews and debloat do not invoke GhostLock. The exploit is temporary and exec-only: no persistent root daemon, `su` installation, system-image patch or SELinux change is performed. Staged files are read back and hashed; the root profile is pinned. The script permits only one of its root attempts per boot and never retries the exploit automatically.
 
@@ -140,7 +141,7 @@ python3 scripts/mantis.py --serial USB_SERIAL restore-home \
 # Add --apply after reviewing the preview; reboot first if root already ran this boot.
 ```
 
-Backups are bound to the device hardware serial, firmware and ADB serial. Use the same authorized ADB serial for recovery. If there was no resolved HOME before the change, the backup cannot recreate an Android chooser preference; select another valid installed launcher with `home` instead.
+New HOME backups include the previous Amazon Appstore visibility. Restoration returns it to that state; an installed Aurora APK is retained. Backups are bound to the device hardware serial, firmware and ADB serial. Use the same authorized ADB serial for recovery. If there was no resolved HOME before the change, the backup cannot recreate an Android chooser preference; select another valid installed launcher with `home` instead.
 
 ## Boot animation after replacing HOME
 
@@ -151,6 +152,10 @@ Before root, the script checks `aapt` and the APK. By default it uses the checks
 If Bootfix fails after HOME succeeds, the result is explicitly reported as partial success. HOME is not rolled back automatically; use `scripts/bootfix.py` to finish setup without another root attempt. The HOME backup records the nested Bootfix backup directory. A differently signed existing installation is not uninstalled automatically.
 
 The source is referenced by the Git submodule `bootfix/upstream`. See [bootfix/README.md](bootfix/README.md) for source, build and standalone recovery details.
+
+## User-app backup before a factory reset
+
+See [USER-APPS.md](docs/USER-APPS.md) for saving original user APKs (including splits and signing certificates) and batch reinstalling them. Private app data and logins are not included; the scripts never perform a factory reset.
 
 ## Scope and recovery
 
