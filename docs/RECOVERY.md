@@ -21,3 +21,5 @@ These backups restore package/component settings, not an erased or reflashed ope
 ## Bootfix
 
 The separate `scripts/bootfix.py --restore PATH` command previews restoring the three saved secure settings. Add `--apply` to restore and revoke WRITE_SECURE_SETTINGS if it was previously absent. The APK stays installed. Review later changes to accessibility services before restoring the old list. A different APK signing key is never worked around by automatic uninstall.
+
+When HOME installs Bootfix automatically, its backup directory is nested below the HOME run under `bootfix/` and recorded in `backup.json`. `restore-home` restores HOME states; restore the Bootfix settings separately with `bootfix.py --restore` if required. A failure recorded as `home-complete-bootfix-failed` means the HOME replacement succeeded; finish Bootfix with its standalone command rather than repeating root.

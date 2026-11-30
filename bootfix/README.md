@@ -1,4 +1,4 @@
-# Optional Mantis Bootfix
+# Mantis Bootfix integration
 
 Original source: [srbh-Testing/mantis-bootfix](https://github.com/srbh-Testing/mantis-bootfix), pinned at `c6c0e097d5981cee322876b6d254a906345a2823` in the `upstream` Git submodule. Clone these scripts with `--recurse-submodules`, or run `git submodule update --init`.
 
@@ -26,7 +26,15 @@ unset BOOTFIX_STORE_PASSWORD BOOTFIX_KEY_PASSWORD
 
 Output: ignored `private-build/bootfix/bootfix.apk`. The source is unchanged from upstream. The legacy `upstream/bootfix.sh` is not installed or used.
 
-## Install/configure explicitly
+## Automatic installation after HOME replacement
+
+`mantis.py home --apply` checks the APK and `aapt` before root. After the HOME replacement succeeds it installs the APK, grants WRITE_SECURE_SETTINGS and enables BootService while retaining existing accessibility services. No separate Bootfix command is needed.
+
+The default APK is taken from `upstream/bootfix.apk`, or downloaded directly from upstream commit `c6c0e097d5981cee322876b6d254a906345a2823` if the submodule is missing. Its SHA-256 is `b28d426a01784dc6b72cc94fa53e06a0b208ded617a17d5137763d8e288a711e`. The APK is referenced/downloaded from upstream, not bundled into the parent repository. `home --bootfix-apk PATH` selects a trusted custom build. Use `home --aapt PATH` if `aapt` is not on PATH or under the configured Android SDK.
+
+A HOME success followed by a Bootfix failure is recorded separately. The standalone command below can complete Bootfix setup without running GhostLock again. Android signature conflicts are reported; the existing APK is not automatically removed.
+
+## Standalone configuration or retry
 
 Provide a trusted APK built locally or obtained directly from upstream. Preview first:
 
@@ -47,4 +55,4 @@ python3 scripts/bootfix.py --serial ADB_SERIAL \
 # Add --apply to restore. The APK remains installed.
 ```
 
-Restoring replaces those three settings with the backup values, so review any accessibility changes made since that backup. The wrapper has host-side tests; its combined install/configure flow has not been executed on a device. The original upstream APK previously worked on the tested Mantis stick.
+Restoring replaces those three settings with the backup values, so review any accessibility changes made since that backup. The automatic integration has host-side tests; the combined HOME plus Bootfix flow has not yet been executed on a device. The original upstream APK previously worked on the tested Mantis stick.

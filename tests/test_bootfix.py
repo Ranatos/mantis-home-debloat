@@ -1,6 +1,7 @@
 import contextlib
 import importlib.util
 import io
+import hashlib
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -45,6 +46,22 @@ class BootfixTests(unittest.TestCase):
         if apply:argv+=['--apply']
         with patch.object(mantis,'Device',return_value=self.device), patch.object(bootfix.subprocess,'check_output',return_value="package: name='com.mantis.bootfix' versionCode='2'"), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             return bootfix.main(argv)
+    def test_pinned_download_is_checked_before_cache_is_written(self):
+        payload=b'upstream-test-apk'
+        with patch.object(mantis,'ROOT',self.path),patch.object(bootfix,'find_aapt',return_value='aapt'), \
+             patch.object(bootfix,'UPSTREAM_APK_SHA256',hashlib.sha256(payload).hexdigest()), \
+             patch.object(bootfix.urllib.request,'urlopen',return_value=io.BytesIO(payload)) as fetch, \
+             patch.object(bootfix.subprocess,'check_output',return_value="package: name='com.mantis.bootfix' versionCode='2'"):
+            apk,aapt=bootfix.prepare_apk()
+            self.assertEqual(apk.read_bytes(),payload)
+            self.assertEqual(fetch.call_args[0][0],bootfix.UPSTREAM_APK_URL)
+
+    def test_invalid_upstream_download_is_not_installed_or_cached(self):
+        with patch.object(mantis,'ROOT',self.path),patch.object(bootfix,'find_aapt',return_value='aapt'), \
+             patch.object(bootfix.urllib.request,'urlopen',return_value=io.BytesIO(b'wrong-file')):
+            with self.assertRaisesRegex(ValueError,'checksum mismatch'):bootfix.prepare_apk()
+        self.assertFalse((self.path/'private-build/bootfix-upstream/bootfix.apk').exists())
+
     def test_merge_preserves_others_and_no_duplicate(self):
         self.assertEqual(bootfix.merge_services('null'),bootfix.SERVICE)
         value='example.reader/.Service:com.mantis.bootfix/com.mantis.bootfix.BootService'

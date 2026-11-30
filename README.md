@@ -7,9 +7,9 @@ These scripts apply reversible changes over ADB to the **Amazon Fire TV Stick 4K
 | Command | Changes | Root needed? |
 | --- | --- | --- |
 | `debloat` | Disables packages from a configurable list for user 0; retains APKs and app data | No |
-| `home` | Disables Amazon's Home activity and hides its Home-starter | Temporary root on every applied HOME deployment |
+| `home` | Disables Amazon's Home activity and hides its Home-starter, then installs/configures Bootfix | Temporary root on every applied HOME deployment |
 
-The commands run independently and have separate backup/restore commands. They default to **preview**; only `--apply` changes the device. Install and configure a native Android HOME launcher before replacing Amazon Home. Launcher installation is left to the user.
+The commands run independently and have separate backup/restore commands. They default to **preview**; only `--apply` changes the device. Install and configure a native Android HOME launcher before replacing Amazon Home. Launcher installation is left to the user. After a successful HOME replacement, Bootfix is installed and configured automatically.
 
 ## Typical setup
 
@@ -39,6 +39,7 @@ This is not a 4K Max tool and is not a universal Fire OS 6 exploit. Other builds
 ## Requirements
 
 - Python 3.9+ and Android platform-tools (`adb`).
+- Android SDK `aapt` for the Bootfix APK check: on PATH, via `ANDROID_HOME` / `ANDROID_SDK_ROOT` (build-tools 35.0.0), or supplied with `home --aapt PATH`.
 - Authorized USB ADB and a second network ADB connection to the same stick for temporary root. Ordinary non-root commands can use either connection.
 - Install and configure your preferred launcher yourself before changing HOME. It must advertise Android's native `MAIN` + `HOME` intent. A normal TV app is not a HOME launcher.
 - Keep the generated private backup directory. Restoring protected HOME changes requires temporary root again and may require a new boot before another exploit attempt.
@@ -124,9 +125,9 @@ python3 scripts/mantis.py --serial USB_SERIAL home \
 
 The default operation requires at least one enabled third-party HOME launcher, then changes **only** the Amazon `HomeActivity_vNext` component and `com.amazon.firehomestarter`. Press Home on the remote to use Android's native launcher choice. An existing default is preserved; the chooser appears only when Android has no default and multiple eligible activities. The script does not hardcode a launcher or clear preferences.
 
-Optionally add `--launcher your.launcher.package/.HomeActivity` to explicitly select a default over ADB. Only this optional mode opens the app to check it before changing HOME. Every applied `home` run executes GhostLock, even if Amazon Home is already inactive; already-correct package/component states are left as they are. The Amazon launcher package stays installed so its Settings activities remain available. No other packages are debloated and no apps are installed.
+Optionally add `--launcher your.launcher.package/.HomeActivity` to explicitly select a default over ADB. Only this optional mode opens the app to check it before changing HOME. Every applied `home` run executes GhostLock, even if Amazon Home is already inactive; already-correct package/component states are left as they are. Bootfix runs only after the HOME result is verified. The Amazon launcher package stays installed so its Settings activities remain available. No other packages are debloated. Bootfix is then installed as a normal app and configured.
 
-Root runs only when applying `home`, or when `restore-home --apply` must restore protected package/component states. Audit, previews, debloat and Bootfix do not invoke GhostLock. The exploit is temporary and exec-only: no persistent root daemon, `su` installation, system-image patch or SELinux change is performed. Staged files are read back and hashed; the root profile is pinned. The script permits only one of its root attempts per boot and never retries the exploit automatically.
+Root runs only when applying `home`, or when `restore-home --apply` must restore protected package/component states. The following Bootfix step needs no root; audit, previews and debloat do not invoke GhostLock. The exploit is temporary and exec-only: no persistent root daemon, `su` installation, system-image patch or SELinux change is performed. Staged files are read back and hashed; the root profile is pinned. The script permits only one of its root attempts per boot and never retries the exploit automatically.
 
 Restore a HOME backup:
 
@@ -143,7 +144,13 @@ Backups are bound to the device hardware serial, firmware and ADB serial. Use th
 
 ## Boot animation after replacing HOME
 
-Replacing Amazon Home can leave the boot animation waiting for a Home-ready signal. The [mantis-bootfix helper by srbh-Testing](https://github.com/srbh-Testing/mantis-bootfix) addresses this delay. Its source is pinned as the Git submodule `bootfix/upstream`. Initialize it with `git submodule update --init`. See [bootfix/README.md](bootfix/README.md) for building, signing, installing and restoring the accessibility configuration. Bootfix is a separate command; neither HOME nor debloat installs or enables it automatically.
+Replacing Amazon Home can leave the boot animation waiting for a Home-ready signal. The [mantis-bootfix helper by srbh-Testing](https://github.com/srbh-Testing/mantis-bootfix) addresses this delay and is installed/configured automatically **after successful HOME replacement**.
+
+Before root, the script checks `aapt` and the APK. By default it uses the checksum-pinned APK from the Bootfix submodule, or downloads that same APK directly from its pinned upstream commit if the submodule is unavailable. No Bootfix binary is copied into this repository. Optional `--bootfix-apk /path/to/bootfix.apk` uses a trusted custom build instead. Existing accessibility services are preserved.
+
+If Bootfix fails after HOME succeeds, the result is explicitly reported as partial success. HOME is not rolled back automatically; use `scripts/bootfix.py` to finish setup without another root attempt. The HOME backup records the nested Bootfix backup directory. A differently signed existing installation is not uninstalled automatically.
+
+The source is referenced by the Git submodule `bootfix/upstream`. See [bootfix/README.md](bootfix/README.md) for source, build and standalone recovery details.
 
 ## Scope and recovery
 

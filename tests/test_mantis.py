@@ -72,6 +72,9 @@ class MantisTests(unittest.TestCase):
             if config['TARGET_HOME'] != '-':device.current_home = config['TARGET_HOME']
         self.root = patch.object(m, 'root_home', side_effect=root_action).start()
         self.addCleanup(patch.stopall)
+        self.apk = self.path / 'bootfix.apk';self.apk.write_bytes(b'mock-apk')
+        self.prepare_bootfix = patch.object(m, 'prepare_home_bootfix', return_value=(self.apk, 'aapt')).start()
+        self.install_bootfix = patch.object(m, 'install_home_bootfix').start()
 
     def quiet(self, f, *args):
         with contextlib.redirect_stdout(io.StringIO()):return f(*args)
@@ -153,6 +156,41 @@ class MantisTests(unittest.TestCase):
         self.assertEqual(config['BEFORE_STOCK'], config['DESIRED_STOCK'])
         self.assertEqual(config['BEFORE_HIDDEN'], config['DESIRED_HIDDEN'])
         self.assertEqual(self.device.calls, [])
+
+    def test_bootfix_runs_only_after_root_and_home_readback(self):
+        self.args.apply = True
+        order = []
+        def root(device, args, run, config):
+            order.append('root');device.current_home = config['TARGET_HOME']
+        def bootfix(args, run, apk, aapt):
+            self.assertEqual(self.device.current_home, TARGET)
+            order.append('bootfix')
+        self.root.side_effect = root;self.install_bootfix.side_effect = bootfix
+        self.quiet(m.home, self.device, self.args, IDENTITY)
+        self.assertEqual(order, ['root', 'bootfix'])
+
+    def test_missing_bootfix_prerequisite_stops_before_root(self):
+        self.args.apply = True
+        self.prepare_bootfix.side_effect = ValueError('aapt missing')
+        with self.assertRaises(ValueError):self.quiet(m.home, self.device, self.args, IDENTITY)
+        self.root.assert_not_called();self.install_bootfix.assert_not_called()
+        self.assertEqual(self.device.calls, [])
+
+    def test_root_failure_never_installs_bootfix(self):
+        self.args.apply = True
+        self.root.side_effect = m.Failure('root failed')
+        with self.assertRaises(m.Failure):self.quiet(m.home, self.device, self.args, IDENTITY)
+        self.install_bootfix.assert_not_called()
+
+    def test_bootfix_failure_preserves_successful_home_backup(self):
+        self.args.apply = True
+        self.install_bootfix.side_effect = m.Failure('signature mismatch')
+        with self.assertRaisesRegex(m.Failure, 'HOME replacement succeeded, but Bootfix failed'):
+            self.quiet(m.home, self.device, self.args, IDENTITY)
+        backup=json.loads(next(Path(self.args.output).glob('*/backup.json')).read_text())
+        self.assertEqual(backup['status'], 'home-complete-bootfix-failed')
+        self.assertEqual(backup['home_status'], 'complete')
+        self.assertEqual(self.device.current_home, TARGET)
 
     def test_backup_bound_to_hardware_identity_and_transport(self):
         path = self.path / 'backup.json'

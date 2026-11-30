@@ -250,6 +250,17 @@ def root_home(device, args, run, config):
                     '--action-script', str(action.resolve()), '--run-dir', str(run.resolve())], check=True)
 
 
+def prepare_home_bootfix(args):
+    import bootfix
+    return bootfix.prepare_apk(getattr(args, 'bootfix_apk', None), getattr(args, 'aapt', None))
+
+
+def install_home_bootfix(args, run, apk, aapt):
+    subprocess.run([sys.executable, str(ROOT / 'scripts/bootfix.py'),
+                    '--adb', args.adb, '--serial', args.serial, '--apk', str(apk), '--aapt', aapt,
+                    '--apply', '--output', str(run / 'bootfix')], check=True)
+
+
 def home(device, args, identity):
     target = device.validate_launcher(args.launcher) if args.launcher else None
     if not device.launchers():
@@ -258,14 +269,15 @@ def home(device, args, identity):
     starter, _ = device.package(STARTER)
     before = {'stock_component': activity_state(stock), 'starter_hidden': starter['hidden'], 'home': device.home()}
     print('HOME target:', target or 'native Android choice')
-    print('HOME deployment uses temporary root, including repeated runs.')
+    print('HOME deployment uses temporary root, then automatically installs/configures Bootfix.')
     if not args.apply:
-        print('PLAN ONLY. No packages installed/debloated; no settings changed. Add --apply --output DIRECTORY.')
+        print('PLAN ONLY. HOME replacement then Bootfix installation/configuration. Add --apply --output DIRECTORY.')
         return
     if not args.root_binary:
         raise Failure('--root-binary FILE is required before changing HOME on this device')
     if not getattr(args, 'network_serial', None):
         raise Failure('--network-serial IP:5555 is required alongside USB --serial for HOME deployment')
+    bootfix_apk, bootfix_aapt = prepare_home_bootfix(args)
     if target:
         # Verify the selected app really opens before touching stock Home.
         result = device.shell('am', 'start', '-W', '-n', target)
@@ -288,8 +300,16 @@ def home(device, args, identity):
         starter_after, _ = device.package(STARTER)
         if activity_state(stock_after) != 2 or not starter_after['hidden'] or not device.launchers():
             raise Failure('Stock HOME state or available launchers failed readback')
-        backup['status'] = 'complete'
-    except (Failure, subprocess.TimeoutExpired, subprocess.CalledProcessError) as error:
+        backup.update(home_status='complete', status='home-complete-bootfix-pending',
+                      bootfix_output=str(run / 'bootfix'), bootfix_apk_sha256=hashlib.sha256(bootfix_apk.read_bytes()).hexdigest())
+        write_json(run / 'backup.json', backup)
+        print('HOME_REPLACEMENT=PASS; configuring Bootfix', flush=True)
+        install_home_bootfix(args, run, bootfix_apk, bootfix_aapt)
+        backup.update(status='complete', bootfix_status='complete')
+    except (Failure, OSError, ValueError, subprocess.SubprocessError) as error:
+        if backup.get('home_status') == 'complete':
+            backup.update(status='home-complete-bootfix-failed', bootfix_status='failed')
+            raise Failure(f'HOME replacement succeeded, but Bootfix failed: {error}; configure Bootfix separately without repeating root. Backup: {run / "backup.json"}') from error
         backup['status'] = 'failed-inspect-root-log'
         raise Failure(f'{error}; backup: {run / "backup.json"}') from error
     finally:
@@ -342,6 +362,8 @@ def main(argv=None):
     h = commands.add_parser('home', help='Deploy HOME replacement using temporary root; also supports repeated runs')
     h.add_argument('--launcher', help='Optional package.name/.HomeActivity; otherwise preserve native HOME choice')
     h.add_argument('--output')
+    h.add_argument('--bootfix-apk', help='Optional trusted Bootfix APK; default is pinned upstream APK')
+    h.add_argument('--aapt', help='SDK aapt path for Bootfix APK validation before root')
     rd = commands.add_parser('restore-debloat');rd.add_argument('--backup', required=True)
     rh = commands.add_parser('restore-home');rh.add_argument('--backup', required=True)
     for p in (d, h, rd, rh):

@@ -4,6 +4,9 @@ import argparse
 import hashlib
 from pathlib import Path
 import re
+import os
+import shutil
+import urllib.request
 import subprocess
 import sys
 import mantis
@@ -12,6 +15,57 @@ PACKAGE = 'com.mantis.bootfix'
 SERVICE = PACKAGE + '/.BootService'
 PERMISSION = 'android.permission.WRITE_SECURE_SETTINGS'
 KEYS = ('enabled_accessibility_services', 'accessibility_enabled', 'bootanim.real_home_ready')
+
+
+UPSTREAM_COMMIT = 'c6c0e097d5981cee322876b6d254a906345a2823'
+UPSTREAM_APK_SHA256 = 'b28d426a01784dc6b72cc94fa53e06a0b208ded617a17d5137763d8e288a711e'
+UPSTREAM_APK_URL = f'https://raw.githubusercontent.com/srbh-Testing/mantis-bootfix/{UPSTREAM_COMMIT}/bootfix.apk'
+
+
+def find_aapt(value=None):
+    if value:
+        candidate = shutil.which(str(value))
+        if candidate:return str(Path(candidate).resolve())
+        if Path(value).is_file() and os.access(value, os.X_OK):return str(Path(value).resolve())
+        raise ValueError('aapt unavailable: ' + str(value))
+    candidate = shutil.which('aapt')
+    if candidate:return str(Path(candidate).resolve())
+    for name in ('ANDROID_HOME', 'ANDROID_SDK_ROOT'):
+        if os.environ.get(name):
+            candidate = Path(os.environ[name]) / 'build-tools/35.0.0/aapt'
+            if candidate.is_file() and os.access(candidate, os.X_OK):return str(candidate.resolve())
+    raise ValueError('aapt is required before HOME deployment; use --aapt PATH or set ANDROID_HOME')
+
+
+def prepare_apk(value=None, aapt=None):
+    """Resolve/check a supplied APK or the checksum-pinned upstream APK before root."""
+    aapt = find_aapt(aapt)
+    if value:
+        apk = Path(value).expanduser().resolve()
+    else:
+        source = mantis.ROOT / 'bootfix/upstream/bootfix.apk'
+        if source.is_file():
+            apk = source
+        else:
+            apk = mantis.ROOT / 'private-build/bootfix-upstream/bootfix.apk'
+            if not apk.exists():
+                apk.parent.mkdir(parents=True, exist_ok=True)
+                temp = apk.with_suffix('.download')
+                try:
+                    with urllib.request.urlopen(UPSTREAM_APK_URL, timeout=30) as response:
+                        data = response.read(2 * 1024 * 1024 + 1)
+                    if len(data) > 2 * 1024 * 1024 or hashlib.sha256(data).hexdigest() != UPSTREAM_APK_SHA256:
+                        raise ValueError('Upstream Bootfix APK checksum mismatch')
+                    temp.write_bytes(data)
+                    os.replace(temp, apk)
+                finally:temp.unlink(missing_ok=True)
+        if hashlib.sha256(apk.read_bytes()).hexdigest() != UPSTREAM_APK_SHA256:
+            raise ValueError('Pinned Bootfix APK checksum mismatch; use --bootfix-apk for an intentional custom build')
+    if not apk.is_file():raise ValueError('Bootfix APK is missing: ' + str(apk))
+    result = subprocess.check_output([aapt, 'dump', 'badging', str(apk)], text=True)
+    if not re.search(r"^package: name='com\.mantis\.bootfix' ", result, re.M):
+        raise ValueError('APK package must be com.mantis.bootfix')
+    return apk.resolve(), aapt
 
 
 def services(value):
