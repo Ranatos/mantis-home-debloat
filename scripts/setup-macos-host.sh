@@ -80,9 +80,17 @@ if [ -z "$ndk_dir" ]; then
   mkdir "$stage/mount"
   hdiutil attach "$archive" -readonly -nobrowse -mountpoint "$stage/mount" -quiet
   mounted=1
-  # Google's notarized DMG stores the NDK inside AndroidNDK.app.
-  source_ndk=$stage/mount/AndroidNDK.app/Contents/NDK
-  valid_ndk "$source_ndk" || fail 'Downloaded DMG has no valid macOS NDK r30'
+  # Google's app bundle includes a build number (e.g. AndroidNDK16248370.app).
+  # Select exactly one valid NDK; validate its revision and compiler, not its name.
+  source_ndk=
+  for candidate in "$stage/mount"/AndroidNDK*.app/Contents/NDK \
+    "$stage/mount/android-ndk-r30" "$stage/mount"; do
+    if valid_ndk "$candidate"; then
+      [ -z "$source_ndk" ] || fail 'Downloaded DMG contains multiple matching NDKs'
+      source_ndk=$candidate
+    fi
+  done
+  [ -n "$source_ndk" ] || fail 'Downloaded DMG has no valid macOS NDK r30'
   ditto "$source_ndk" "$stage/android-ndk-r30"
   valid_ndk "$stage/android-ndk-r30" || fail 'Copied NDK compiler or revision is invalid'
   hdiutil detach "$stage/mount" -quiet

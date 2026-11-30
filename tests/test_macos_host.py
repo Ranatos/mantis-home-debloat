@@ -25,7 +25,7 @@ class MacHostTests(unittest.TestCase):
         self.tool('hdiutil', '''echo "$1" >> "$MOUNT_LOG"
 if [ "$1" = attach ]; then
   while [ "$1" != -mountpoint ]; do shift; done
-  cp -R "$MOCK_NDK" "$2/AndroidNDK.app"
+  cp -R "$MOCK_NDK" "$2/AndroidNDK16248370.app"
 fi''')
         self.tool('ditto', 'cp -R "$1" "$2"')
         # Record build arguments and verify the macOS-only sha256sum adapter.
@@ -99,6 +99,16 @@ printf abc > "$2"''')
         self.assertTrue((installed/'source.properties').exists())
         self.assertEqual((self.root/'args').read_text().splitlines(), [str(installed), 'darwin-x86_64'])
         self.assertFalse(list(installed.parent.glob('.ndk-stage.*')))
+
+    def test_dmg_with_wrong_revision_is_detached_without_building(self):
+        self.prepare_download()
+        (Path(self.env['MOCK_NDK'])/'Contents/NDK/source.properties').write_text(
+            'Pkg.Revision = 29.0.0\n')
+        result = self.run_setup('y\ny\n')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('no valid macOS NDK r30', result.stderr)
+        self.assertEqual((self.root/'mounts').read_text().splitlines(), ['attach', 'detach'])
+        self.assertFalse((self.root/'args').exists())
 
     def test_bad_checksum_never_mounts_or_builds(self):
         self.prepare_download()
