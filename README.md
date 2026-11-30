@@ -27,7 +27,7 @@ The current guards support only **Fire TV Stick 4K, first generation (`mantis` /
 - An installed, enabled third-party launcher that advertises Android's native `MAIN` + `HOME` intent.
 - **HOME/root:** authorized USB ADB as primary connection **and** network ADB to the same stick. This is the retained USB-based root deployment path; Wi-Fi-only root is not supported.
 - **Audit, debloat, Bootfix and APK backup/reinstall:** either USB or network ADB.
-- macOS and Linux can run deployment. The supplied GhostLock build helper requires **Ubuntu/Debian x86_64**; it prepares the computer and builds the binary, without changing the stick.
+- macOS and Linux can run deployment. GhostLock build helpers are provided for **macOS (Intel/Apple Silicon)** and **Ubuntu/Debian x86_64**. They prepare/build on the computer without changing the stick.
 
 The USB root/HOME path has been tested on this exact stick. The latest combined store-choice and automatic Bootfix flow has host-side tests but still needs an end-to-end device test.
 
@@ -45,13 +45,17 @@ adb devices -l
 python3 scripts/mantis.py --serial USB_SERIAL audit
 ```
 
-Build the patched GhostLock binary once on Ubuntu/Debian x86_64:
+Build the patched GhostLock binary once using the helper for your computer:
 
 ```sh
+# macOS: Xcode Command Line Tools and Python 3.9+ must be installed.
+sh scripts/setup-macos-host.sh
+
+# Ubuntu/Debian x86_64:
 sh scripts/setup-linux-host.sh
 ```
 
-This offers to install host tools, download the pinned NDK and build the pinned/patched source. Output: `private-build/ghostlock_root`. For deployment from a Mac, copy the resulting binary into that same path in the Mac checkout. No compiled root binary is published here. See [GhostLock build details](exploit/README.md).
+Both helpers ask before downloading the pinned NDK and building the pinned/patched source. Linux also offers to install missing host tools. The macOS helper does not install Homebrew packages; deployment tools (`adb`, `aapt`, `apksigner`) must be available separately. Output: `private-build/ghostlock_root`. No compiled root binary is published here. See [GhostLock build details](exploit/README.md).
 
 ### 2. Replace Amazon Home
 
