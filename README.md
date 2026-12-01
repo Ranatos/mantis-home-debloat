@@ -124,6 +124,8 @@ python3 scripts/mantis.py --serial USB_SERIAL debloat \
 
 The default list disables the preinstalled Fire TV Prime component (`com.amazon.firebat`) and the three shopping packages (`com.amazon.alexashopping`, `com.amazon.shoptv.client`, `com.amazon.shoptv.firetv.client`) when present. The separate Android TV Prime app (`com.amazon.amazonvideo.livingroom`, including Aurora installs) is protected and kept.
 
+The default list also disables `com.amazon.device.sale.service`. On Fire OS 6, its system recommendation filter removes artwork and restricts delivery to other launchers. Reboot once after disabling it; existing stripped notifications must be republished by their apps. This service is restored by `restore-debloat` with the other recorded packages.
+
 Review the preview first. Use `--packages /path/to/packages.txt` for a custom list (one package per line, `#` comments allowed). Debloat can affect app behavior. Failed operations attempt to roll back their recorded changes and report incomplete recovery.
 
 ## Restore and backups

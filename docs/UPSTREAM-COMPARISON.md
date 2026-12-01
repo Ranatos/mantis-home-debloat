@@ -37,3 +37,5 @@ The comparison below describes the original deployment workflow and this fork's 
 Restores return the states recorded immediately before a particular run; they are not firmware images or factory-reset recovery. HOME, debloat and Bootfix settings have separate backups. Installed Aurora/Bootfix APKs remain installed. Old HOME backups without OTA/IMDb state leave those unrecorded package states untouched. No workflow automatically converts an Android chooser into an invented previous default.
 
 The original's video status was also a manual check: ADB focus alone cannot prove working video playback. Removing GUI automation does not turn playback into an automated test in this fork.
+
+The default debloat list additionally disables `com.amazon.device.sale.service` so Fire OS stops filtering recommendation delivery and stripping artwork for custom launchers. A reboot and refreshed app recommendations are required.
