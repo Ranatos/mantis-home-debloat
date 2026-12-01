@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 
@@ -74,7 +74,7 @@ class MantisTests(unittest.TestCase):
         self.list.write_text('example.bloat.one\nexample.bloat.two\n')
         self.device = FakeDevice()
         self.args = SimpleNamespace(packages=str(self.list), apply=False, output=str(self.path / 'backups'),
-                                    serial='TEST', launcher=TARGET, root_binary='/mock/fixed-root', network_serial='192.0.2.1:5555', keep_amazon_appstore=True)
+                                    serial='TEST', launcher=TARGET, root_binary='/mock/fixed-root', network_serial='192.0.2.1:5555')
         def root_action(device, args, run, config):
             for index, package in enumerate(m.OTA_PACKAGES):
                 if 'DESIRED_OTA_'+str(index) in config:
@@ -87,6 +87,8 @@ class MantisTests(unittest.TestCase):
         self.apk = self.path / 'bootfix.apk';self.apk.write_bytes(b'mock-apk')
         self.prepare_bootfix = patch.object(m, 'prepare_home_bootfix', return_value=(self.apk, 'aapt')).start()
         self.install_bootfix = patch.object(m, 'install_home_bootfix').start()
+        self.prepare_aurora = patch('aurora.prepare', return_value={'apk':'mock.apk','version':'99.0'}).start()
+        self.install_aurora = patch('aurora.install').start()
 
     def quiet(self, f, *args):
         with contextlib.redirect_stdout(io.StringIO()):return f(*args)
@@ -176,6 +178,7 @@ class MantisTests(unittest.TestCase):
             order.append('root');device.current_home = config['TARGET_HOME']
             for package in m.OTA_PACKAGES:device.states[package]['hidden'] = True
             device.states[m.IMDB]['hidden'] = True
+            device.states[m.APPSTORE]['hidden'] = True
         def bootfix(args, run, apk, aapt):
             self.assertEqual(self.device.current_home, TARGET)
             order.append('bootfix')
@@ -209,7 +212,7 @@ class MantisTests(unittest.TestCase):
     def test_default_replacement_installs_aurora_before_hiding_amazon_store(self):
         from types import SimpleNamespace
         from unittest.mock import Mock
-        self.args.apply=True;self.args.keep_amazon_appstore=False
+        self.args.apply=True
         module=SimpleNamespace(prepare=Mock(return_value={'apk':'mock.apk','version':'99.0'}),install=Mock())
         with patch.dict('sys.modules',{'aurora':module}):
             self.quiet(m.home,self.device,self.args,IDENTITY)
@@ -217,11 +220,27 @@ class MantisTests(unittest.TestCase):
         self.assertTrue(self.device.states[m.APPSTORE]['hidden'])
         self.assertEqual(self.root.call_args[0][3]['DESIRED_STORE'],1)
 
-    def test_keep_flag_shows_amazon_store_without_aurora_download(self):
-        self.args.apply=True;self.device.states[m.APPSTORE]['hidden']=True
-        self.quiet(m.home,self.device,self.args,IDENTITY)
+    def test_home_has_no_keep_appstore_flag(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as result:
+            m.main(['--serial','TEST','home','--keep-amazon-appstore'])
+        self.assertEqual(result.exception.code, 2)
+        self.root.assert_not_called()
+        self.prepare_aurora.assert_not_called()
+
+    def test_aurora_failure_stops_before_root_and_preserves_store(self):
+        self.args.apply = True
+        self.install_aurora.side_effect = m.Failure('Aurora install failed')
+        with self.assertRaisesRegex(m.Failure, 'Amazon Appstore was not hidden'):
+            self.quiet(m.home, self.device, self.args, IDENTITY)
+        self.root.assert_not_called()
+        self.install_bootfix.assert_not_called()
         self.assertFalse(self.device.states[m.APPSTORE]['hidden'])
-        self.assertEqual(self.root.call_args[0][3]['DESIRED_STORE'],0)
+
+    def test_preview_does_not_download_or_install_aurora(self):
+        self.quiet(m.home, self.device, self.args, IDENTITY)
+        self.prepare_aurora.assert_not_called()
+        self.install_aurora.assert_not_called()
+        self.root.assert_not_called()
 
     def test_home_records_blocks_and_restores_mixed_ota_states(self):
         self.args.apply = True

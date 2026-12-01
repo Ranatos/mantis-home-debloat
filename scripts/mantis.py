@@ -304,11 +304,10 @@ def home(device, args, identity):
     before['ota_hidden'] = ota_states(device)
     imdb, _ = device.package(IMDB)
     before['imdb_hidden'] = imdb['hidden'] if imdb['installed'] else None
-    keep_appstore = getattr(args, 'keep_amazon_appstore', False)
-    desired_store = 0 if keep_appstore else 1
+    desired_store = 1
     if before['appstore_hidden'] is None:desired_store = -1
     print('HOME target:', target or 'native Android choice')
-    print('APPSTORE: keep/show Amazon; skip Aurora' if keep_appstore else 'APPSTORE: install latest stable Aurora, then hide Amazon Appstore')
+    print('APPSTORE: install latest stable Aurora, then hide Amazon Appstore')
     print('OTA: hide all three Fire OS update packages using temporary root')
     print('IMDb: hide visible TV app if installed')
     print('HOME deployment uses temporary root, then automatically installs/configures Bootfix.')
@@ -320,10 +319,8 @@ def home(device, args, identity):
     if not getattr(args, 'network_serial', None):
         raise Failure('--network-serial IP:5555 is required alongside USB --serial for HOME deployment')
     bootfix_apk, bootfix_aapt = prepare_home_bootfix(args)
-    aurora_release = None
-    if not keep_appstore:
-        import aurora
-        aurora_release = aurora.prepare(ROOT / 'private-build/aurora', bootfix_aapt, getattr(args, 'apksigner', None))
+    import aurora
+    aurora_release = aurora.prepare(ROOT / 'private-build/aurora', bootfix_aapt, getattr(args, 'apksigner', None))
     if target:
         # Verify the selected app really opens before touching stock Home.
         result = device.shell('am', 'start', '-W', '-n', target)
@@ -336,13 +333,11 @@ def home(device, args, identity):
     run, backup = new_backup(args.output, 'home', identity, args.serial)
     backup.update(before=before, target=target)
     write_json(run / 'backup.json', backup)
-    phase = 'aurora' if aurora_release is not None else 'root'
+    phase = 'aurora'
     try:
-        if aurora_release is not None:
-            import aurora
-            aurora.install(device, aurora_release)
-            backup['aurora'] = aurora_release
-            write_json(run / 'backup.json', backup)
+        aurora.install(device, aurora_release)
+        backup['aurora'] = aurora_release
+        write_json(run / 'backup.json', backup)
         phase = 'root'
         root_home(device, args, run, {'TARGET_HOME': target or '-', 'OLD_HOME': before['home'] or '-',
             'BEFORE_STOCK': before['stock_component'], 'BEFORE_HIDDEN': int(before['starter_hidden']),
@@ -457,7 +452,6 @@ def main(argv=None):
     h.add_argument('--bootfix-apk', help='Optional trusted Bootfix APK; default is pinned upstream APK')
     h.add_argument('--aapt', help='SDK aapt path for APK validation before root')
     h.add_argument('--apksigner', help='SDK apksigner path for official Aurora signer verification')
-    h.add_argument('--keep-amazon-appstore', action='store_true', help='Keep/show Amazon Appstore and skip Aurora installation')
     rd = commands.add_parser('restore-debloat');rd.add_argument('--backup', required=True)
     rh = commands.add_parser('restore-home');rh.add_argument('--backup', required=True)
     for p in (d, h, rd, rh):

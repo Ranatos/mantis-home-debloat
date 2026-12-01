@@ -2,7 +2,7 @@
 
 `manifests/remove-user0.txt` is the default debloat candidate list. Its historical name does not mean uninstall: the command disables enabled packages for user 0 and records their previous state. Missing, hidden and already-disabled packages are skipped.
 
-`manifests/preserve-core.txt`, the Amazon launcher and Home-starter are protected from debloat. No launcher APK is installed. OTA packages are protected from debloat; only the HOME root action hides them. The HOME root action hides Amazon Appstore only after Aurora was installed and verified; `--keep-amazon-appstore` keeps/shows it instead. Amazon Appstore and its marketplace receiver are protected from debloat.
+`manifests/preserve-core.txt`, the Amazon launcher and Home-starter are protected from debloat. No launcher APK is installed. OTA packages are protected from debloat; only the HOME root action hides them. The HOME root action always hides Amazon Appstore after Aurora was installed and verified; there is no keep-Appstore option. Restoration still returns the recorded pre-HOME visibility. Amazon Appstore and its marketplace receiver are protected from debloat.
 
 HOME is a separate operation. It disables only `com.amazon.tv.launcher/.ui.HomeActivity_vNext`, hides `com.amazon.firehomestarter` and the three OTA updater packages, preserving the stock package and its Settings activities. The standard mode leaves launcher selection to Android; optional `--launcher` explicitly changes the native HOME preference.
 

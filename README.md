@@ -11,11 +11,11 @@ Based on [Delitants/firetv-mantis-standalone](https://github.com/Delitants/firet
 | Command | Action | Root |
 | --- | --- | --- |
 | `audit` | Shows device identity, installed HOME activities and the current default | No |
-| `home` | Disables Amazon's Home activity, hides Home-starter, the three OTA updaters and the visible IMDb app if present, handles the Appstore choice below, then installs/configures Bootfix | Temporary root on every applied run |
+| `home` | Disables Amazon's Home activity, hides Home-starter, the three OTA updaters and the visible IMDb app if present, installs Aurora Store and hides Amazon Appstore, then installs/configures Bootfix | Temporary root on every applied run |
 | `debloat` | Disables selected packages for user 0; keeps their APKs and app data | No |
 | `restore-home` / `restore-debloat` | Restores the states recorded before that particular operation | HOME restoration needs root if protected states must change |
 
-By default, `home` installs the **latest stable official Aurora Store** before hiding Amazon Appstore. The download's package, publisher signature and Android 7 compatibility are checked before root. Add **`--keep-amazon-appstore`** to keep/show Amazon Appstore and skip Aurora installation. An existing Aurora installation is not removed.
+`home` always installs the **latest stable official Aurora Store** before hiding Amazon Appstore. The download's package, publisher signature and Android 7 compatibility are checked before root. There is no option to keep Amazon Appstore during HOME replacement; Aurora is the provided replacement.
 
 The HOME root action also blocks Fire OS OTA updates by hiding `com.amazon.tv.forcedotaupdater.v2`, `com.amazon.device.software.ota` and `com.amazon.device.software.ota.override` for user 0. It also hides `com.imdb.livingroom.firetv` when installed. Previous hidden states are backed up and restored by `restore-home`; their enabled/disabled states and APKs are retained. The Amazon launcher package stays installed so its Settings activities remain available. No system image is flashed, no permanent `su` is installed, and no launcher-specific layout is configured. Press Home to use Android's native launcher choice: a chooser appears when there is no existing default and multiple eligible launchers. The script preserves existing defaults unless you explicitly supply `--launcher`.
 
@@ -31,7 +31,7 @@ The current guards support only **Fire TV Stick 4K, first generation (`mantis` /
 - **Audit, debloat, Bootfix and APK backup/reinstall:** either USB or network ADB.
 - macOS and Linux can run deployment. GhostLock build helpers are provided for **macOS (Intel/Apple Silicon)** and **Ubuntu/Debian x86_64**. They prepare/build on the computer without changing the stick.
 
-The USB root/HOME path has been tested on this exact stick. The latest combined store-choice and automatic Bootfix flow has host-side tests but still needs an end-to-end device test.
+The USB root/HOME path has been tested on this exact stick. The latest combined Aurora replacement and automatic Bootfix flow has host-side tests but still needs an end-to-end device test.
 
 ## Usage
 
@@ -89,7 +89,6 @@ Optional `home` flags:
 
 | Flag | Purpose |
 | --- | --- |
-| `--keep-amazon-appstore` | Keep/show Amazon Appstore; skip Aurora installation |
 | `--launcher package.name/.HomeActivity` | Explicitly select a HOME default over ADB; this mode opens it once to check it |
 | `--aapt PATH` / `--apksigner PATH` | Supply SDK tools if not found on PATH or under `ANDROID_HOME` / `ANDROID_SDK_ROOT` (build-tools 35.0.0) |
 | `--bootfix-apk PATH` | Use a trusted custom Bootfix APK instead of the pinned upstream APK |
